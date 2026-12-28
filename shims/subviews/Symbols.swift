@@ -17,9 +17,11 @@ public struct SymbolEffectOptions: Hashable, Sendable {
     public static func speed(_ speed: Double) -> Self { .init(rate: speed) }
 }
 
+#if !ENCORE_IOS15
 extension ContentTransition {
     @_silgen_name("$s7SwiftUI17ContentTransitionV12symbolEffect_7optionsACx_7Symbols06SymbolF7OptionsVtAF0cdiF0RzAF0iF0RzlFZ")
     public static func encoreSymbolEffect<E: ContentTransitionSymbolEffect & SymbolEffect>(
         _ effect: E, options: SymbolEffectOptions
     ) -> ContentTransition { .opacity }
 }
+#endif

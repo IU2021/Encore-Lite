@@ -3,7 +3,7 @@ import re
 import struct
 
 
-def target_platform(path, device=False, *, preserve_minimum=False):
+def target_platform(path, device=False, *, preserve_minimum=False, minimum=None):
     """Normalize Catalyst object metadata and the final iOS framework paths."""
     data = bytearray(path.read_bytes())
     if struct.unpack_from('<II', data) != (0xfeedfacf, 0x100000c):
@@ -12,7 +12,8 @@ def target_platform(path, device=False, *, preserve_minimum=False):
     for _ in range(struct.unpack_from('<I', data, 16)[0]):
         command, size = struct.unpack_from('<II', data, offset)
         if command == 0x32:  # LC_BUILD_VERSION
-            platform, minimum = (2, 0x100000) if device else (1, 0xd0000)
+            platform, default_minimum = (2, 0x100000) if device else (1, 0xd0000)
+            minimum = default_minimum if minimum is None else minimum
             if preserve_minimum:
                 minimum, = struct.unpack_from('<I', data, offset + 12)
             struct.pack_into('<II', data, offset + 8, platform, minimum)

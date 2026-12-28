@@ -529,12 +529,20 @@ public:
 
   TypeLookupErrorOr<BuiltType> createSymbolicExtendedExistentialType(NodePointer shapeNode,
                                                                      llvm::ArrayRef<BuiltType> genArgs) const {
+    using GetShape = const ExtendedExistentialTypeShape *(*)(
+        const NonUniqueExtendedExistentialTypeShape *);
+    using GetMetadata = const void *(*)(const ExtendedExistentialTypeShape *, const void *const *);
+    static GetShape getShape = reinterpret_cast<GetShape>(
+        dlsym(RTLD_DEFAULT, "swift_getExtendedExistentialTypeShape"));
+    static GetMetadata getMetadata = reinterpret_cast<GetMetadata>(
+        dlsym(RTLD_DEFAULT, "swift_getExtendedExistentialTypeMetadata_unique"));
+    if (!getShape || !getMetadata)
+      return TypeLookupError("extended existential metadata is unavailable on this runtime");
     const ExtendedExistentialTypeShape *shape;
     if (shapeNode->getKind() == Node::Kind::UniqueExtendedExistentialTypeShapeSymbolicReference)
       shape = reinterpret_cast<const ExtendedExistentialTypeShape *>(shapeNode->getIndex());
     else
-      shape = swift_getExtendedExistentialTypeShape(
-          reinterpret_cast<const NonUniqueExtendedExistentialTypeShape *>(shapeNode->getIndex()));
+      shape = getShape(reinterpret_cast<const NonUniqueExtendedExistentialTypeShape *>(shapeNode->getIndex()));
     auto signature = shape->getGeneralizationSignature();
     if (genArgs.size() != signature.getParams().size()) return TypeLookupError("existential argument count");
     std::vector<const void *> keys;
@@ -546,7 +554,7 @@ public:
       if (req.getFlags().getKind() == GenericRequirementKind::Protocol && req.getFlags().hasKeyArgument())
         return TypeLookupError("existential with conformance arguments");
     }
-    return BuiltType(swift_getExtendedExistentialTypeMetadata_unique(shape, keys.data()));
+    return BuiltType(getMetadata(shape, keys.data()));
   }
 
   TypeLookupErrorOr<BuiltType> createBuiltinType(StringRef, StringRef mangledName) const {

@@ -27,6 +27,7 @@ static void displayFragments(UIView *view) {
 
 static void show(UITextView *view) {
     if (showing || !NSThread.isMainThread) return;
+    if (![view respondsToSelector:@selector(textLayoutManager)]) return;
     NSTextLayoutManager *manager = view.textLayoutManager;
     NSTextRange *range = manager ? objc_getAssociatedObject(manager, &changed) : nil;
     if (!range) return;
@@ -64,6 +65,9 @@ static void after(Class cls, SEL s, id (^make)(IMP)) {
 __attribute__((constructor)) static void install(void) {
     Class manager = objc_getClass("NSTextLayoutManager"), view = objc_getClass("UITextView");
     if (!manager || !view) return;
+    // TextKit 2's textLayoutManager arrives in iOS 16; before that swizzling
+    // UITextView's inherited setNeedsDisplay would send an unknown selector.
+    if (![view instancesRespondToSelector:@selector(textLayoutManager)]) return;
     addAttribute = (void *)replace(manager, @selector(addRenderingAttribute:value:forTextRange:), (IMP)add);
     removeAttribute = (void *)replace(manager, @selector(removeRenderingAttribute:forTextRange:), (IMP)removeOne);
     setAttributes = (void *)replace(manager, @selector(setRenderingAttributes:forTextRange:), (IMP)setAll);

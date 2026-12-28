@@ -67,12 +67,12 @@ final class EncoreShaders: @unchecked Sendable {
             // Linking does not compare the parameters, and a function called with others than its own draws noise.
             if let real = Self.parameters(function) {
                 // What stands for a layer differs, so only the end is compared then.
-                let first = kind == .distortion || kind == .fill ? "2" : kind == .color ? "2c" : "", given = first + kinds.map { "ACD".contains($0) ? "Pi" : $0 }.joined()
+                let first = kind == .distortion || kind == .fill ? "2" : kind == .color ? "2c" : "", given = first + kinds.map { "ACD".range(of: $0) != nil ? "Pi" : $0 }.joined()
                 guard Self.fits(kind == .layer ? String(real.suffix(given.count)) : real, given) else { throw CocoaError(.featureUnsupported, userInfo: ["wants": real, "given": given]) }
             }
             var problem: any Error = CocoaError(.featureUnsupported)
             // An app may take its pointers in either of the two places Metal has for data that is only read.
-            for space in kinds.contains(where: { "ACD".contains($0) }) ? ["device", "constant"] : ["device"] {
+            for space in kinds.contains(where: { "ACD".range(of: $0) != nil }) ? ["device", "constant"] : ["device"] {
                 do {
                     let around = try device.makeLibrary(source: Self.source(name, kind, kinds, space), options: nil)
                     let linked = MTLLinkedFunctions(), wanted = MTLComputePipelineDescriptor()
@@ -275,6 +275,13 @@ struct EncoreShaderPass {
 }
 
 /// Pictures passed to a shader as such.
+#if ENCORE_IOS15
+@available(iOS 17.0, *)
+@MainActor
+enum EncoreShaderPictures {
+    static func texture(_ image: Image, _ scale: CGFloat) -> MTLTexture? { nil }
+}
+#else
 @available(iOS 17.0, *)
 @MainActor
 enum EncoreShaderPictures {
@@ -290,6 +297,7 @@ enum EncoreShaderPictures {
         return pixels.texture
     }
 }
+#endif
 
 // MARK: - The view's picture
 
@@ -344,13 +352,13 @@ private struct EncoreLayers {
         if name.hasPrefix("CABackdrop") { hasViews = true } else {
             // One of them is what hides the view.
             let filters = (layer.filters ?? []).filter { !isFirst || "\($0)" != "multiplyColor" }
-            if !filters.isEmpty || layer.compositingFilter != nil || layer is CAMetalLayer || name.hasPrefix("RB") || name.contains("RBLayer") { hasFilters = true }
+            if !filters.isEmpty || layer.compositingFilter != nil || layer is CAMetalLayer || name.hasPrefix("RB") || name.range(of: "RBLayer") != nil { hasFilters = true }
         }
         hash.combine(ObjectIdentifier(layer))
         var inside = clip, place = layer.convert(layer.bounds, to: root)
         if layer.masksToBounds || layer.mask != nil { inside = inside.intersection(place) }
         if layer.shadowOpacity > 0 { place = place.union(place.offsetBy(dx: layer.shadowOffset.width, dy: layer.shadowOffset.height).insetBy(dx: -3 * layer.shadowRadius, dy: -3 * layer.shadowRadius)) }
-        if layer.backgroundColor != nil || layer.contents != nil || layer is CAShapeLayer || layer is CAGradientLayer || layer.shadowOpacity > 0 || name.contains("SwiftUI") { drawn = drawn.union(place.intersection(clip)) }
+        if layer.backgroundColor != nil || layer.contents != nil || layer is CAShapeLayer || layer is CAGradientLayer || layer.shadowOpacity > 0 || name.range(of: "SwiftUI") != nil { drawn = drawn.union(place.intersection(clip)) }
         withUnsafeBytes(of: (layer.position, layer.transform)) { hash.combine(bytes: $0) }
         withUnsafeBytes(of: (layer.bounds, layer.cornerRadius, layer.borderWidth)) { hash.combine(bytes: $0) }
         hash.combine(layer.opacity)
@@ -362,7 +370,7 @@ private struct EncoreLayers {
         Self.own(layer, CALayer.self, &hash)
         if let view = layer.delegate as? UIView {
             if view is EncoreShaderDrawing { isOurs = true }
-            if NSStringFromClass(type(of: view)).contains("PlatformViewHost") { hasViews = true }
+            if NSStringFromClass(type(of: view)).range(of: "PlatformViewHost") != nil { hasViews = true }
             Self.own(view, UIView.self, &hash)
         }
         if let mask = layer.mask {
@@ -373,12 +381,21 @@ private struct EncoreLayers {
         for child in layer.sublayers ?? [] { add(child, inside) }
     }
     private static func own(_ object: NSObject, _ base: AnyClass, _ hash: inout Hasher) {
-        guard NSStringFromClass(type(of: object)).contains("SwiftUI") else { return }
+        guard NSStringFromClass(type(of: object)).range(of: "SwiftUI") != nil else { return }
         let from = class_getInstanceSize(base), to = class_getInstanceSize(type(of: object))
         if to > from { hash.combine(bytes: UnsafeRawBufferPointer(start: UnsafeRawPointer(Unmanaged.passUnretained(object).toOpaque()) + from, count: to - from)) }
     }
 }
 
+#if ENCORE_IOS15
+@MainActor
+private final class EncoreSnapshot<Content: View> {
+    var changed: () -> Void = {}
+    func isStale(_ marker: UIView?, _ effect: UIView) -> Bool { false }
+    func take(_ content: Content, _ environment: EnvironmentValues, _ size: CGSize, _ scale: CGFloat,
+              _ marker: UIView? = nil, _ effect: UIView? = nil) -> EncoreShot? { nil }
+}
+#else
 @MainActor
 private final class EncoreSnapshot<Content: View> {
     private var renderer: ImageRenderer<EncoreStillView<Content>>?, watch: AnyCancellable?
@@ -454,10 +471,11 @@ private final class EncoreSnapshot<Content: View> {
         return (EncoreShot(pixels: pixels, region: region), context)
     }
 }
+#endif
 @MainActor private var encoreUnderBars: [ObjectIdentifier: Bool] = [:]
 @MainActor private func encoreRunsUnderBars(_ type: Any.Type) -> Bool {
     if let known = encoreUnderBars[ObjectIdentifier(type)] { return known }
-    let found = String(reflecting: type).contains("SafeArea")
+    let found = String(reflecting: type).range(of: "SafeArea") != nil
     encoreUnderBars[ObjectIdentifier(type)] = found
     return found
 }
@@ -490,6 +508,9 @@ struct EncoreShaded<Content: View>: View {
     @Environment(\.displayScale) private var scale
 
     var body: some View {
+#if ENCORE_IOS15
+        content
+#else
         if isStill, isEnabled { still } else {
             content
                 .background { if isEnabled { EncoreShaderMarker(seen: seen).accessibilityHidden(true) } }
@@ -501,6 +522,7 @@ struct EncoreShaded<Content: View>: View {
                     }
                 }
         }
+#endif
     }
     private var still: some View {
         content.hidden().overlay {

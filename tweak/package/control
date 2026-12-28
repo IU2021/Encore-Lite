@@ -5,8 +5,8 @@ Architecture: @ARCHITECTURE@
 Section: Tweaks
 Maintainer: px86 <68357832+px86-dev@users.noreply.github.com>
 Author: px86
-Depends: firmware (>= 16.0), ellekit (>= 1.2), ai.akemi.appsyncunified | xyz.cypwn.appsyncunified | net.angelxwind.appsyncunified | com.dao.appsyncunified, ldid, launchctl
-Conflicts: dev.px86.encore-lite17
+Depends: firmware (>= @FIRMWARE@), ellekit (>= 1.2), ai.akemi.appsyncunified | xyz.cypwn.appsyncunified | net.angelxwind.appsyncunified | com.dao.appsyncunified, ldid, launchctl
+Conflicts: dev.px86.encore-lite17, dev.px86.encore-lite-fixture
 Replaces: dev.px86.encore-lite17
 Description: Run App Store apps that need a newer iOS, up to iOS 18.
  Get an app from the App Store as usual. Encore Lite lets your iPhone install it,

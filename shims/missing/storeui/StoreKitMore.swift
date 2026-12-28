@@ -28,7 +28,6 @@ extension Product {
 extension Product.SubscriptionInfo { public var winBackOffers: [Product.SubscriptionOffer] { [] } }
 extension Product.SubscriptionOffer.OfferType { public static var winBack: Product.SubscriptionOffer.OfferType { .init(rawValue: "winBack") } }
 extension StoreKit.Transaction.OfferType { public static var winBack: StoreKit.Transaction.OfferType { .init(rawValue: 4) } }
-extension Message.Reason { public static var winBackOffer: Message.Reason { .init(rawValue: 3) } }
 extension Product.PurchaseOption { public static func winBackOffer(_ offer: Product.SubscriptionOffer) -> Product.PurchaseOption { .quantity(1) } }
 
 extension Product.SubscriptionInfo.Status {
@@ -70,6 +69,7 @@ extension StoreKit.Transaction {
     }
 }
 
+#if !ENCORE_IOS15
 // Storefront.currency is StoreKit's own from iOS 18.4 on. Without it an app gets a stand-in that leaves the result unwritten,
 // and takes what is in memory there for a currency (Meta AI ends after signing in). A storefront has its country as three
 // letters here, so the currency is that of the region, which Locale knows by its two letters.
@@ -83,5 +83,6 @@ extension Storefront {
         return Locale(identifier: "en_" + region).currency
     }
 }
+#endif
 
 extension ExternalPurchase { public static var canPresent: Bool { get async { false } } }

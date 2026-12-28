@@ -1,6 +1,7 @@
 // Whether an installed app still waits for encore-patch. Shared by EncoreLaunch and its test on the Mac.
 #import <Foundation/Foundation.h>
 #import "../AppleApps.h"
+#import "../Capabilities.h"
 #import "../../shims/common/SystemVersion.h"
 #include <fcntl.h>
 #include <string.h>
@@ -12,9 +13,10 @@
 #define ENCORE_LAUNCH_MARKS @"/private/var/tmp/encore-decrypted"
 
 // Is the program as the App Store delivered it? encore-patch replaces it last, so this also tells when it has finished.
-// `built`: the iOS it was built for, as 0x00MMmmpp, or 0.
-static BOOL encoreProgram(NSString *program, uint32_t *built) {
+// `built`: the iOS it was built for, as 0x00MMmmpp, or 0. `patched`: it loads Encore's rewritten library.
+static BOOL encoreProgram(NSString *program, uint32_t *built, BOOL *patched) {
     *built = 0;
+    if (patched) *patched = NO;
     int fd = open(program.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) return NO;
     uint32_t header[8] = {0}; NSMutableData *commands = nil;
@@ -30,37 +32,58 @@ static BOOL encoreProgram(NSString *program, uint32_t *built) {
         if (c[0] == 0x2c) encrypted = c[4] != 0;            // LC_ENCRYPTION_INFO_64, cryptid
         if (c[0] == 0x32) *built = c[3];                    // LC_BUILD_VERSION
         if (c[0] == 0x25) *built = c[2];                    // LC_VERSION_MIN_IPHONEOS
+        if (patched && (c[0] == 0xc || c[0] == 0x80000018) && c[2] < c[1] && at + c[1] <= size) {
+            const char *name = (const char *)bytes + at + c[2];
+            *patched |= !strncmp(name, "/usr/lib/Encore", 15) ||
+                        strstr(name, "/encore-lite/EncoreApps16.dylib") != NULL ||
+                        strstr(name, "/e/EncoreApps16.dylib") != NULL;
+        }
         at += c[1];
     }
     return encrypted;
 }
-static BOOL encoreEncrypted(NSString *program) { uint32_t built; return encoreProgram(program, &built); }
+static BOOL encoreEncrypted(NSString *program) { uint32_t built; return encoreProgram(program, &built, NULL); }
 
 // Why encore-patch could not adapt the app, if it is still as the App Store delivered it.
-static NSString *encoreFailure(NSString *app, NSString *state) {
+static NSString *encoreFailure(NSString *app, NSString *state, uint32_t host) {
     NSDictionary *failed = [NSDictionary dictionaryWithContentsOfFile:state][@"failed"];
     if (![failed isKindOfClass:NSDictionary.class]) return nil;
     NSString *(^plain)(NSString *) = ^(NSString *path) { return [path hasPrefix:@"/private/"] ? [path substringFromIndex:8] : path; };
     for (NSString *path in failed) {
         if (![plain(path) isEqual:plain(app)] || ![failed[path] isKindOfClass:NSString.class]) continue;
-        NSString *program = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]][@"CFBundleExecutable"];
-        return [program isKindOfClass:NSString.class] && encoreEncrypted([app stringByAppendingPathComponent:program]) ? failed[path] : nil;
+        NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]];
+        NSString *program = info[@"CFBundleExecutable"], *identifier = info[@"CFBundleIdentifier"], *version = info[@"CFBundleVersion"];
+        if (![program isKindOfClass:NSString.class] || ![identifier isKindOfClass:NSString.class]) return nil;
+        NSString *binary = [app stringByAppendingPathComponent:program];
+        if ((host >> 16) == 15) {
+            uint32_t built; BOOL patched = NO;
+            const BOOL encrypted = encoreProgram(binary, &built, &patched);
+            return ELTrialAllowed(identifier, version) && !encrypted && !patched ? failed[path] : nil;
+        }
+        return encoreEncrypted(binary) ? failed[path] : nil;
     }
     return nil;
 }
 
 static BOOL encoreWaitsOn(NSString *app, NSString *state, NSString *marks, uint32_t host) {
     if (![app containsString:@"/containers/Bundle/Application/"]) return NO;
-    NSDictionary *said = [NSDictionary dictionaryWithContentsOfFile:state]; NSArray *left = said[@"left"], *waits = said[@"waits"];
-    if (![left isKindOfClass:NSArray.class]) return NO;
+    NSDictionary *said = [NSDictionary dictionaryWithContentsOfFile:state];
+    NSArray *left = said[@"left"], *waits = said[@"waits"];
     NSString *(^plain)(NSString *) = ^(NSString *path) { return [path hasPrefix:@"/private/"] ? [path substringFromIndex:8] : path; };
-    for (NSString *path in left) if ([path isKindOfClass:NSString.class] && [plain(path) isEqual:plain(app)]) return NO;
+    if ([left isKindOfClass:NSArray.class]) for (NSString *path in left)
+        if ([path isKindOfClass:NSString.class] && [plain(path) isEqual:plain(app)]) return NO;
     NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]];
-    NSString *minimum = info[@"MinimumOSVersion"], *program = info[@"CFBundleExecutable"], *identifier = info[@"CFBundleIdentifier"];
+    NSString *minimum = info[@"MinimumOSVersion"], *program = info[@"CFBundleExecutable"], *identifier = info[@"CFBundleIdentifier"], *version = info[@"CFBundleVersion"];
     for (id value in @[minimum ?: @0, program ?: @0, identifier ?: @0]) if (![value isKindOfClass:NSString.class]) return NO;
     const uint32_t required = ELVersionNumber(minimum);
     if (ELAppleIdentifier(identifier)) return NO;       // as in automaticPass
-    uint32_t built; BOOL encrypted = encoreProgram([app stringByAppendingPathComponent:program], &built);
+    uint32_t built; BOOL patched = NO; BOOL encrypted = encoreProgram([app stringByAppendingPathComponent:program], &built, &patched);
+    if ((host >> 16) == 15) {
+        // The iOS 15.6 milestone only watches the fixture and exact trial builds. Never hold unrelated apps or other builds.
+        if (!ELTrialAllowed(identifier, version)) return NO;
+        return !patched;
+    }
+    if (![left isKindOfClass:NSArray.class]) return NO;
     // Installed from decrypt.day: not encrypted, but marked until it is signed again (waitingMark in patcher/main.mm).
     // The mark names the copy that is being replaced, if there is one.
     NSString *replaced = [NSString stringWithContentsOfFile:[marks stringByAppendingPathComponent:identifier] encoding:NSUTF8StringEncoding error:nil];
@@ -71,8 +94,4 @@ static BOOL encoreWaitsOn(NSString *app, NSString *state, NSString *marks, uint3
     if ([waits isKindOfClass:NSArray.class]) for (NSString *path in waits) if ([path isKindOfClass:NSString.class] && [plain(path) isEqual:plain(app)]) return encrypted;
     if (built && built <= host) return NO;
     return encrypted && required > host;
-}
-
-static inline BOOL encoreWaits(NSString *app, NSString *state, NSString *marks) {
-    return encoreWaitsOn(app, state, marks, ELHostVersion());
 }

@@ -185,6 +185,9 @@ extension ForEach {
         where Data == ForEachSectionCollection<Content>, ID == SectionConfiguration.ID, Content: View {
         self = MainActor.assumeIsolated {
             let all: [SectionConfiguration]
+#if ENCORE_IOS15
+            all = sections(parts(view, ContainerValues()))
+#else
             if let form = view as? FormStyleConfiguration.Content {
                 // Form style content is opaque until SwiftUI resolves its list.
                 // Keep the proxy alongside the single provisional section.
@@ -194,6 +197,7 @@ extension ForEach {
             } else {
                 all = sections(parts(view, ContainerValues()))
             }
+#endif
             return Self(ForEachSectionCollection<Content>(elements: all), id: \.id, content: content)
         }
     }

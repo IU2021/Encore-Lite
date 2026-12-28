@@ -383,33 +383,33 @@ public struct MapStyle {
         public static var automatic: Self { Self(realistic: false) }
         public static var flat: Self { Self(realistic: false) }
         public static var realistic: Self { Self(realistic: true) }
-        var style: MKMapConfiguration.ElevationStyle { realistic ? .realistic : .flat }
     }
     public struct StandardEmphasis {
         let muted: Bool
         public static var automatic: Self { Self(muted: false) }
         public static var muted: Self { Self(muted: true) }
     }
-    let configuration: MKMapConfiguration
+    enum Kind: Equatable { case standard, imagery, hybrid }
+    let kind: Kind
+    let elevation: Elevation
+    let emphasis: StandardEmphasis
+    let pointsOfInterest: PointOfInterestCategories
+    let showsTraffic: Bool
     public static var standard: Self { standard() }
     public static var imagery: Self { imagery() }
     public static var hybrid: Self { hybrid() }
     public static func standard(elevation: Elevation = .automatic, emphasis: StandardEmphasis = .automatic,
                                 pointsOfInterest: PointOfInterestCategories = .all, showsTraffic: Bool = false) -> Self {
-        let made = MKStandardMapConfiguration(elevationStyle: elevation.style, emphasisStyle: emphasis.muted ? .muted : .default)
-        made.pointOfInterestFilter = pointsOfInterest.filter
-        made.showsTraffic = showsTraffic
-        return Self(configuration: made)
+        Self(kind: .standard, elevation: elevation, emphasis: emphasis, pointsOfInterest: pointsOfInterest, showsTraffic: showsTraffic)
     }
     public static func standard(elevation: Elevation = .automatic, pointsOfInterest: PointOfInterestCategories = .all, showsTraffic: Bool = false) -> Self {
         standard(elevation: elevation, emphasis: .automatic, pointsOfInterest: pointsOfInterest, showsTraffic: showsTraffic)
     }
-    public static func imagery(elevation: Elevation = .automatic) -> Self { Self(configuration: MKImageryMapConfiguration(elevationStyle: elevation.style)) }
+    public static func imagery(elevation: Elevation = .automatic) -> Self {
+        Self(kind: .imagery, elevation: elevation, emphasis: .automatic, pointsOfInterest: .all, showsTraffic: false)
+    }
     public static func hybrid(elevation: Elevation = .automatic, pointsOfInterest: PointOfInterestCategories = .all, showsTraffic: Bool = false) -> Self {
-        let made = MKHybridMapConfiguration(elevationStyle: elevation.style)
-        made.pointOfInterestFilter = pointsOfInterest.filter
-        made.showsTraffic = showsTraffic
-        return Self(configuration: made)
+        Self(kind: .hybrid, elevation: elevation, emphasis: .automatic, pointsOfInterest: pointsOfInterest, showsTraffic: showsTraffic)
     }
 }
 
@@ -579,7 +579,12 @@ struct EncoreMapView: UIViewRepresentable {
         map.isZoomEnabled = modes.contains(.zoom)
         map.isRotateEnabled = modes.contains(.rotate)
         map.isPitchEnabled = modes.contains(.pitch)
-        if let style = coordinator.settings.style, map.preferredConfiguration !== style.configuration { map.preferredConfiguration = style.configuration }
+        if let style = coordinator.settings.style {
+            let mapType: MKMapType = style.kind == .standard ? .standard : style.kind == .imagery ? .satellite : .hybrid
+            if map.mapType != mapType { map.mapType = mapType }
+            map.showsTraffic = style.showsTraffic
+            map.pointOfInterestFilter = style.pointsOfInterest.filter
+        }
         let controls = coordinator.settings.controls
         map.showsCompass = controls.contains("MapCompass")
         map.showsScale = controls.contains("MapScaleView")
@@ -819,19 +824,12 @@ public struct MapReader<Content: View>: View {
 
 // MARK: - Look Around
 
-private struct EncoreLookAround: UIViewControllerRepresentable {
+private struct EncoreLookAround: View {
     let scene: MKLookAroundScene?
     let navigates, labels: Bool
     let filter: MKPointOfInterestFilter
     let badge: MKLookAroundBadgePosition
-    func makeUIViewController(context: Context) -> MKLookAroundViewController { MKLookAroundViewController() }
-    func updateUIViewController(_ controller: MKLookAroundViewController, context: Context) {
-        controller.scene = scene
-        controller.isNavigationEnabled = navigates
-        controller.showsRoadLabels = labels
-        controller.pointOfInterestFilter = filter
-        controller.badgePosition = badge
-    }
+    var body: some View { Text("Look Around").foregroundColor(.secondary) }
 }
 public struct LookAroundPreview: View {
     private let shown: EncoreLookAround

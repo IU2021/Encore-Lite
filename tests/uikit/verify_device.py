@@ -15,7 +15,7 @@ def require(condition, message):
 
 def verify(enabled, disabled, restored):
     os_versions = set()
-    for target in (16, 17, 18, 26):
+    for target in (15, 16, 17, 18, 26):
         reports = []
         for folder in (enabled, disabled, restored):
             report = plistlib.loads((folder / f'{target}.plist').read_bytes())
@@ -25,25 +25,27 @@ def verify(enabled, disabled, restored):
         require(len({r['pid'] for r in reports}) == 3, f'Stale report for iOS {target}')
         first, baseline, last = reports
         methods = baseline['methods']
-        require(len(methods) == 51, f'Incomplete selector list for iOS {target}')
+        require(len(methods) == 52, f'Incomplete selector list for iOS {target}')
         require(not set(methods.values()) & {PLUGIN, 'unknown'}, f'Invalid baseline for iOS {target}')
         require(not baseline['checks'], f'Unexpected exercise during rollback on iOS {target}')
-        expected = {key: PLUGIN if target >= 17 and value == 'missing' else value
+        expected = {key: PLUGIN if 16 <= target <= 18 and value == 'missing' else value
                     for key, value in methods.items()}
         for report in (first, last):
             require(report['methods'] == expected, f'Wrong method provider on iOS {target}')
             require(report['ok'], f'Probe failed for iOS {target}')
             checks = report['checks']
-            require(set(checks) == (CHECKS if target >= 17 else set()) and all(checks.values()),
+            require(set(checks) == (CHECKS if 16 <= target <= 18 else set()) and all(checks.values()),
                     f'Incomplete or failing behavior checks for iOS {target}')
         added = list(expected.values()).count(PLUGIN)
         print(f'iOS {target} target passed before and after rollback ({added} additions, {len(last["checks"])} checks)')
-    require(len(os_versions) == 1 and next(iter(os_versions)).startswith('16.'), 'Unexpected host OS')
+    require(len(os_versions) == 1, 'Mixed host versions')
+    version = os_versions.pop().split('.')
+    require(len(version) >= 2 and version[0] == '15' and int(version[1]) >= 6, 'Unexpected host OS')
 
 
 if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
     for stage in ('enabled', 'disabled', 'restored'):
-        parser.add_argument(stage, type=Path, help='Directory with 16.plist, 17.plist, 18.plist and 26.plist')
+        parser.add_argument(stage, type=Path, help='Directory with 15.plist, 16.plist, 17.plist, 18.plist and 26.plist')
     args = parser.parse_args()
     verify(args.enabled, args.disabled, args.restored)

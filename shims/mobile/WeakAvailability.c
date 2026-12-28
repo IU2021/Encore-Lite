@@ -88,6 +88,7 @@ static uintptr_t financeAPI(const char *name) {
     return 0;
 }
 
+#ifndef ENCORE_IOS15
 #define DEPENDENCY "_$s10AppIntents25IntentParameterDependencyC"
 #define DEP_INIT "yACyxGs7KeyPathCyxqd_0_GcAA01_C5ValueRd__s8SendableRd__AA0cD0Cyqd__GRbd_0_r0_lufC"
 #define DEP_VALUE "12wrappedValueAA0C10ProjectionCyxGSgvg"
@@ -103,6 +104,7 @@ static uintptr_t intentAPI(const char *name) {
     if (!strcmp(name, DEPENDENCY DEP_VALUE)) return (uintptr_t)&dependencyValue;
     return 0;
 }
+#endif
 
 // Swift 5.8's deferred NSArray cannot infer the element type from an
 // untyped static buffer. The matching converter materializes those buffers
@@ -139,16 +141,18 @@ typedef struct {
 static uintptr_t widgetReference(const Layout *layout, unsigned provider, const char *name) {
     if (!provider) return 0;
     if (provider == layout->widgetKit) return configurationAPI(name);
+#ifndef ENCORE_IOS15
     if (provider == layout->intentUI && strstr(name, "_AppIntents_aB0E"))
-        return configurationAPI(name);
-    if (provider == layout->swiftUI &&
-        (strstr(name, "ControlWidget") || strstr(name, "19containerBackground3for") ||
-         !strcmp(name, "_$s7SwiftUI28ContainerBackgroundPlacementVMa")))
         return configurationAPI(name);
     if (provider == layout->intents &&
         (!strcmp(name, "_$ss5NeverO10AppIntents12IntentResultACMc") ||
          !strncmp(name, "_$s10AppIntents25WidgetConfigurationIntentPAAE7perform",
                   sizeof("_$s10AppIntents25WidgetConfigurationIntentPAAE7perform") - 1)))
+        return configurationAPI(name);
+#endif
+    if (provider == layout->swiftUI &&
+        (strstr(name, "ControlWidget") || strstr(name, "19containerBackground3for") ||
+         !strcmp(name, "_$s7SwiftUI28ContainerBackgroundPlacementVMa")))
         return configurationAPI(name);
     return 0;
 }
@@ -438,7 +442,9 @@ static void supplyAvailability(const struct mach_header_64 *mh, const char *path
             if (ref.lib_ordinal == l.marketplaceKit && !strcmp(name, MARKETPLACE_SCHEME))
                 api = (uintptr_t)&marketplaceScheme;
             if (ref.lib_ordinal == l.financeKit) api = financeAPI(name);
+#ifndef ENCORE_IOS15
             if (ref.lib_ordinal == l.intents) api = intentAPI(name);
+#endif
             if (ref.lib_ordinal == l.uiKit) api = traitAPI(name);
             if (ref.lib_ordinal == l.concurrency && !strcmp(name, ISOLATION)) api = (uintptr_t)&actorAssertion;
             if (api) __atomic_compare_exchange_n(slots + i, &empty, api, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED);

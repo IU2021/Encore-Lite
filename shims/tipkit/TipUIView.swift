@@ -9,7 +9,9 @@ import UIKit
     var imageSize = CGSize.zero, imageStyle: (any ShapeStyle)?, viewStyle: (any TipViewStyle)?, cornerRadius: CGFloat = 13, background: UIColor?
 
     init() {
+#if !ENCORE_IOS15
         controller.sizingOptions = .intrinsicContentSize
+#endif
         controller.view.backgroundColor = .clear
     }
     func fill(_ view: UIView) {

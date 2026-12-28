@@ -34,7 +34,7 @@ indirect enum Part {
     }
     var isOptional: Bool {
         switch self {
-        case .value(let path, let property): return property.isOptional || path.contains(".")
+        case .value(let path, let property): return property.isOptional || path.range(of: ".") != nil
         case .row(let path, _): return path != "SELF"
         case .condition(_, let optional): return optional
         case .constant(let value): return value == nil
@@ -289,7 +289,7 @@ extension PredicateExpressions.SequenceAllSatisfy: Readable {
 private func subquery(_ path: String, _ name: String, _ condition: NSPredicate) throws -> NSPredicate {
     // Key paths that start at the variable have to be written as such, which only the format language does.
     let text = condition.predicateFormat.replacingOccurrences(of: "\"$\(name)\"", with: "$\(name)")
-    guard !text.contains("<"), !text.contains("CAST(") else {
+    guard text.range(of: "<") == nil, text.range(of: "CAST(") == nil else {
         return NSComparisonPredicate(leftExpression: NSExpression(forFunction: NSExpression(forSubquery: NSExpression(forKeyPath: path), usingIteratorVariable: name, predicate: condition), selectorName: "valueForKeyPath:", arguments: [NSExpression(forConstantValue: "@count")]),
                                      rightExpression: NSExpression(forConstantValue: 0), modifier: .direct, type: .greaterThan, options: [])
     }

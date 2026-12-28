@@ -469,7 +469,7 @@ public struct ObservationRegistrar: Sendable {
   ) {
     #if TRACE_MUTATIONS
     let subjectName = String(describing: Subject.self)
-    if subjectName.contains("Conversation") || subjectName.contains("Message") || subjectName.contains("Chat") {
+    if subjectName.range(of: "Conversation") != nil || subjectName.range(of: "Message") != nil || subjectName.range(of: "Chat") != nil {
         if subjectName != "MessagesHostingContext", subjectName != "OrbitSidebarConversation" {
             let tag = String(describing: Member.self)
             fputs("MUT \(subjectName) \(tag.prefix(100))\n", stderr)

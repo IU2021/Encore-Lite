@@ -1,6 +1,6 @@
+import EncoreDTS
 // The rest of what iOS 17 and 18 added to SwiftUI. Options that only an iPad with a pencil, a window or a hover has, or that iOS 16
 // has no place for, are accepted; the others do what they say.
-import DeveloperToolsSupport
 import Observation
 import SwiftUI
 import Symbols
@@ -265,108 +265,111 @@ public struct TabViewCustomization: Equatable, Sendable, Codable {
 }
 // MARK: - Pictures from an asset catalog, by their generated names
 
-private extension ImageResource { var picture: Image { Image(name, bundle: bundle) } }
+private extension EncoreDTS.ImageResource { var picture: Image { Image(name, bundle: bundle) } }
 
 @available(iOS 17.0, *)
 extension Button where Label == SwiftUI.Label<Text, Image> {
-    public init(_ title: LocalizedStringKey, image: ImageResource, action: @escaping () -> Void) {
+    public init(_ title: LocalizedStringKey, image: EncoreDTS.ImageResource, action: @escaping () -> Void) {
         self.init(action: action) { SwiftUI.Label { Text(title) } icon: { image.picture } }
     }
 }
 
 @available(iOS 17.0, *)
 extension Button where Label == SwiftUI.Label<Text, Image> {
-    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image: ImageResource, action: @escaping () -> Void) {
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image: EncoreDTS.ImageResource, action: @escaping () -> Void) {
         self.init(action: action) { SwiftUI.Label { Text(title) } icon: { image.picture } }
     }
 }
 
 @available(iOS 17.0, *)
 extension Button where Label == SwiftUI.Label<Text, Image> {
-    public init(_ title: LocalizedStringKey, image: ImageResource, role: ButtonRole?, action: @escaping () -> Void) {
+    public init(_ title: LocalizedStringKey, image: EncoreDTS.ImageResource, role: ButtonRole?, action: @escaping () -> Void) {
         self.init(role: role, action: action) { SwiftUI.Label { Text(title) } icon: { image.picture } }
     }
 }
 
 @available(iOS 17.0, *)
 extension Button where Label == SwiftUI.Label<Text, Image> {
-    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image: ImageResource, role: ButtonRole?, action: @escaping () -> Void) {
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image: EncoreDTS.ImageResource, role: ButtonRole?, action: @escaping () -> Void) {
         self.init(role: role, action: action) { SwiftUI.Label { Text(title) } icon: { image.picture } }
     }
 }
 
 @available(iOS 17.0, *)
 extension Menu where Label == SwiftUI.Label<Text, Image>, Content: View {
-    public init(_ title: LocalizedStringKey, image: ImageResource, @ViewBuilder content: () -> Content) {
+    public init(_ title: LocalizedStringKey, image: EncoreDTS.ImageResource, @ViewBuilder content: () -> Content) {
         self.init(content: content) { SwiftUI.Label { Text(title) } icon: { image.picture } }
     }
 }
 
 @available(iOS 17.0, *)
 extension Menu where Label == SwiftUI.Label<Text, Image>, Content: View {
-    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image: ImageResource, @ViewBuilder content: () -> Content) {
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image: EncoreDTS.ImageResource, @ViewBuilder content: () -> Content) {
         self.init(content: content) { SwiftUI.Label { Text(title) } icon: { image.picture } }
     }
 }
 
 @available(iOS 17.0, *)
 extension Menu where Label == SwiftUI.Label<Text, Image>, Content: View {
-    public init(_ title: LocalizedStringKey, image: ImageResource, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) {
+    public init(_ title: LocalizedStringKey, image: EncoreDTS.ImageResource, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) {
         self.init(content: content, label: { SwiftUI.Label { Text(title) } icon: { image.picture } }, primaryAction: primaryAction)
     }
 }
 
 @available(iOS 17.0, *)
 extension Menu where Label == SwiftUI.Label<Text, Image>, Content: View {
-    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image: ImageResource, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) {
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image: EncoreDTS.ImageResource, @ViewBuilder content: () -> Content, primaryAction: @escaping () -> Void) {
         self.init(content: content, label: { SwiftUI.Label { Text(title) } icon: { image.picture } }, primaryAction: primaryAction)
     }
 }
 
 @available(iOS 17.0, *)
 extension Toggle where Label == SwiftUI.Label<Text, Image> {
-    public init(_ title: LocalizedStringKey, image: ImageResource, isOn: Binding<Bool>) {
+    public init(_ title: LocalizedStringKey, image: EncoreDTS.ImageResource, isOn: Binding<Bool>) {
         self.init(isOn: isOn) { SwiftUI.Label { Text(title) } icon: { image.picture } }
     }
 }
 
 @available(iOS 17.0, *)
 extension Toggle where Label == SwiftUI.Label<Text, Image> {
-    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image: ImageResource, isOn: Binding<Bool>) {
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image: EncoreDTS.ImageResource, isOn: Binding<Bool>) {
         self.init(isOn: isOn) { SwiftUI.Label { Text(title) } icon: { image.picture } }
     }
 }
 
 @available(iOS 17.0, *)
 extension Picker where Label == SwiftUI.Label<Text, Image> {
-    public init(_ title: LocalizedStringKey, image: ImageResource, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) {
+    public init(_ title: LocalizedStringKey, image: EncoreDTS.ImageResource, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) {
         self.init(selection: selection, content: content) { SwiftUI.Label { Text(title) } icon: { image.picture } }
     }
 }
 
 @available(iOS 17.0, *)
 extension Picker where Label == SwiftUI.Label<Text, Image> {
-    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image: ImageResource, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) {
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image: EncoreDTS.ImageResource, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) {
         self.init(selection: selection, content: content) { SwiftUI.Label { Text(title) } icon: { image.picture } }
     }
 }
 
+#if !ENCORE_IOS15
 @available(iOS 17.0, *)
 extension ControlGroup {
-    public init<C: View>(_ title: LocalizedStringKey, image: ImageResource, @ViewBuilder content: () -> C) where Content == LabeledControlGroupContent<C, SwiftUI.Label<Text, Image>> {
+    public init<C: View>(_ title: LocalizedStringKey, image: EncoreDTS.ImageResource, @ViewBuilder content: () -> C) where Content == LabeledControlGroupContent<C, SwiftUI.Label<Text, Image>> {
         self.init(content: content) { SwiftUI.Label { Text(title) } icon: { image.picture } }
     }
 }
 
 @available(iOS 17.0, *)
 extension ControlGroup {
-    @_disfavoredOverload public init<C: View, S: StringProtocol>(_ title: S, image: ImageResource, @ViewBuilder content: () -> C) where Content == LabeledControlGroupContent<C, SwiftUI.Label<Text, Image>> {
+    @_disfavoredOverload public init<C: View, S: StringProtocol>(_ title: S, image: EncoreDTS.ImageResource, @ViewBuilder content: () -> C) where Content == LabeledControlGroupContent<C, SwiftUI.Label<Text, Image>> {
         self.init(content: content) { SwiftUI.Label { Text(title) } icon: { image.picture } }
     }
 }
+#endif
 
 // MARK: - Split views that say which column a phone starts with
 
+#if !ENCORE_IOS15
 @available(iOS 17.0, *)
 extension NavigationSplitView {
     public init(columnVisibility: Binding<NavigationSplitViewVisibility>, preferredCompactColumn: Binding<EncoreSwiftUIMissing::NavigationSplitViewColumn>,
@@ -386,6 +389,7 @@ extension NavigationSplitView {
         self.init(sidebar: sidebar, detail: detail)
     }
 }
+#endif
 
 // MARK: - Environment
 
@@ -583,7 +587,11 @@ private struct EncoreInspector<Panel: View>: ViewModifier {
     }
     func body(content: Content) -> some View {
         if size.wrappedValue == .compact {
+#if ENCORE_IOS15
+            content.sheet(isPresented: isPresented) { panel }
+#else
             content.sheet(isPresented: isPresented) { panel.presentationDetents([.medium, .large]) }
+#endif
         } else {
             HStack(spacing: 0) {
                 content.frame(maxWidth: .infinity)
@@ -657,7 +665,11 @@ extension View {
         background(EncorePencil { action(.init(hoverPose: nil)) })
     }
     public func accessibilityActions<C: View>(category: EncoreSwiftUIMissing::AccessibilityActionCategory, @ViewBuilder _ content: () -> C) -> some View {
+#if ENCORE_IOS15
+        self
+#else
         accessibilityActions(content)
+#endif
     }
 
     // The result type of this one is compiled into apps (it is inlinable in the SDK).
@@ -714,8 +726,10 @@ extension Scene {
 extension Transaction { public var dismissBehavior: EncoreSwiftUIMissing::DismissBehavior { get { .interactive } set {} } }
 @available(iOS 17.0, *)
 extension TabViewStyle where Self == EncoreSwiftUIMissing::TabBarOnlyTabViewStyle { public static var tabBarOnly: Self { Self() } }
+#if !ENCORE_IOS15
 @available(iOS 17.0, *)
 extension ContentTransition { public static var symbolEffect: ContentTransition { .opacity } }
+#endif
 @available(iOS 17.0, *)
 extension ContentShapeKinds { public static var accessibility: ContentShapeKinds { .interaction } }
 @available(iOS 17.0, *)
@@ -759,8 +773,10 @@ extension EncoreSwiftUIMissing::TabContent {
     nonisolated public func contextMenu<M: View>(@ViewBuilder menuItems: () -> M) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
     nonisolated public func customizationBehavior(_ behavior: EncoreSwiftUIMissing::TabCustomizationBehavior, for placements: EncoreSwiftUIMissing::AdaptableTabBarPlacement...) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
     nonisolated public func defaultVisibility(_ visibility: Visibility, for placements: EncoreSwiftUIMissing::AdaptableTabBarPlacement...) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
+#if !ENCORE_IOS15
     nonisolated public func draggable<T: Transferable>(_ payload: @autoclosure @escaping () -> T) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
     nonisolated public func dropDestination<T: Transferable>(for payloadType: T.Type = T.self, action: @escaping ([T]) -> Void) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
+#endif
     nonisolated public func popover<Content: View>(isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping () -> Content) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
     nonisolated public func popover<Item: Identifiable, Content: View>(item: Binding<Item?>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping (Item) -> Content) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }
     nonisolated public func sectionActions<Content: View>(@ViewBuilder content: () -> Content) -> some EncoreSwiftUIMissing::TabContent<TabValue> { self }

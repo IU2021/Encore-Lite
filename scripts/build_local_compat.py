@@ -5,12 +5,14 @@ from hashlib import sha256
 from pathlib import Path
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
 
 import compat_symbols
 from apple_platform import target_platform
+from macho import lib_leaf
 from pack_symbols import package
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,7 +43,36 @@ base/transitions/tr.o base/transitions/alias.o base/placeholder/ph.o base/placeh
 """.split()
 
 
-def compile_foundation(work, sdk, flags, desktop, run):
+REEXPORTS = ('Network', 'UIKit', 'CoreGraphics')
+
+
+def link_objects(work, mobile):
+    objects = [LOCAL / f if not mobile and f.startswith('base/') else work / f for f in OBJECTS]
+    if mobile:
+        # Mobile supplies its own implementations and uses the system PhotosUI types.
+        replaced = {'override.o', 'sync.o', 'financekit.o', 'marketplace.o', 'ai_next_thunk.o'}
+        generated = {work / 'base/uishim/uikit_shim.o': work / 'traits.o',
+                     work / 'base/lazystate/ls.o': work / 'ls.o'}
+        objects = [generated.get(o, o) for o in objects
+                   if o.name not in replaced and o.parent.name != 'photosui']
+    return objects + [work / 'version.o']
+
+
+def missing_mobile_inputs(work=None):
+    import build_baseline
+    work = Path(work) if work else ROOT / 'build/mobile'
+    swift = build_baseline.DESKTOP.keys() | build_baseline.CATALYST.keys()
+    inputs = [build_baseline.SOURCE / 'dshim' / name for name in ('module.modulemap', 'shim.h')]
+    for obj in link_objects(work, True):
+        if work / 'base' in obj.parents:
+            name = obj.relative_to(work / 'base').with_suffix('').as_posix()
+            inputs.append(build_baseline.SOURCE / (name + ('.swift' if name in swift else '.s')))
+    return [path.relative_to(ROOT) for path in inputs if not path.is_file()]
+
+
+def compile_foundation(work, sdk, flags, desktop, run, ios15=False):
+    if ios15:
+        return compile_foundation_ios15(work, sdk, flags, desktop, run)
     # Foundation's Swift API newer than iOS 16 (Predicate and #Predicate, attributed and discrete format styles, sort
     # descriptors over key paths): the port EncoreModern16 uses, under Apple's mangled names (mobile/foundation.txt).
     sys.path.insert(0, str(ROOT / 'scripts/modern/foundation'))
@@ -72,6 +103,55 @@ def compile_foundation(work, sdk, flags, desktop, run):
     return [work / 'foundation-unique.o', work / 'foundation-names.o', work / 'tipkit.o']
 
 
+def compile_foundation_ios15(work, sdk, flags, desktop, run):
+    sys.path.insert(0, str(ROOT / 'scripts/modern/foundation'))
+    import build_foundation_seam as seam
+    port = work / 'foundation.o'
+    upstream = sorted(seam.generate_upstream(ios15=True).glob('*.swift'))
+    older = sorted((SHIMS / 'older15/foundation').glob('*.swift'))
+    ab_source = SHIMS / 'older15/foundation/AttributeRunBoundaries16.swift'
+    duration_source = SHIMS / 'older15/foundation/DurationFormat16.swift'
+    options_source = SHIMS / 'older15/foundation/LocalizationOptions16.swift'
+    separately = {ab_source, duration_source, options_source}
+    run(seam.swift_flags(Path(sdk)) + ['-D', 'ENCORE_IOS15', '-emit-object',
+                                      *sorted(seam.SEAM_SOURCES.glob('*.swift')),
+                                      *(p for p in older if p not in separately), *upstream, '-o', port])
+    target_platform(port)
+    ab = work / 'foundation-ab.o'
+    run(seam.swift_flags(Path(sdk)) + ['-D', 'ENCORE_IOS15', '-emit-object', ab_source, '-o', ab])
+    target_platform(ab)
+    duration = work / 'foundation-duration.o'
+    run(seam.swift_flags(Path(sdk)) + ['-D', 'ENCORE_IOS15', '-emit-object', duration_source, '-o', duration])
+    target_platform(duration)
+    options = work / 'foundation-localization.o'
+    run(seam.swift_flags(Path(sdk)) + ['-D', 'ENCORE_IOS15', '-emit-object', options_source, '-o', options])
+    target_platform(options)
+    wanted = (SHIMS / 'mobile/foundation.txt').read_text().split()
+    text, aliased, _ = seam.make_aliases(port, wanted)
+    ab_text, _, _ = seam.make_aliases(ab, wanted)
+    duration_text, _, _ = seam.make_aliases(duration, wanted)
+    options_text, _, _ = seam.make_aliases(options, wanted)
+    (work / 'foundation-names.s').write_text(text + ab_text + duration_text + options_text)
+    run(['clang', *desktop, '-c', 'foundation-names.s', '-o', 'foundation-names.o'])
+    defined = (set(seam.nm_defined(port)) | set(seam.nm_defined(ab))
+               | set(seam.nm_defined(duration)) | set(seam.nm_defined(options)))
+    (work / 'foundation.unexport').write_text('\n'.join(sorted(defined - set(wanted))) + '\n')
+    run(seam.swift_flags(Path(sdk)) + ['-emit-module', '-emit-module-path', seam.MODULE + '.swiftmodule', *upstream,
+                                       *[seam.SEAM_SOURCES / name for name in ('PredicateSupport.swift', 'PredicateCodableConfiguration.swift')]])
+    tips = work / 'tips'
+    tips.mkdir()
+    for source in (SHIMS / 'tipkit').glob('*.swift'):
+        (tips / source.name).write_text(source.read_text().replace('TipPredicates', seam.MODULE))
+    run(flags + ['-I', work, '-suppress-warnings', '-Xfrontend', '-disable-availability-checking',
+                             '-module-name', 'TipKit', '-emit-object', *sorted(tips.glob('*.swift')), '-o', 'tipkit.o'])
+    target_platform(work / 'tipkit.o')
+    run(['ld', '-r', '-arch', 'arm64', '-unexported_symbol', '_$sSS10FoundationE11_charactersSSAA16AttributedStringV13CharacterViewV_tcfC',
+         port, '-o', 'foundation-unique.o'])
+    descriptors = work / 'foundation-key-descriptors.o'
+    run(['clang', *desktop, '-c', SHIMS / 'older15/foundation/AttributedStringKeyDescriptors.s', '-o', descriptors])
+    return [work / 'foundation-unique.o', work / 'foundation-names.o', work / 'tipkit.o', descriptors, ab, duration, options]
+
+
 def compile_swiftdata(work, common, catalyst, run):
     """SwiftData and its SwiftUI half, which iOS 16 lacks altogether, over Core Data (tests: shims/swiftdata/tests/run.sh)."""
     data = SHIMS / 'swiftdata'
@@ -86,13 +166,31 @@ def compile_swiftdata(work, common, catalyst, run):
     return objects
 
 
-def compile_all(work, *, mobile=False, diagnostics=()):
+IOS15_WEAK_IMPORTS = {
+    '_$s7SwiftUI14EnvironmentKeyP12_valuesEqualySb5ValueQz_AFtFZTq',
+    '_$s7SwiftUI14EnvironmentKeyPAAE12_valuesEqualySb5ValueQz_AFtFZ',
+    '_$s7SwiftUI14EnvironmentKeyPAASQ5ValueRpzrlE12_valuesEqualySbAE_AEtFZ',
+    '_$s7SwiftUI14ToolbarContentP05_makeC07content6inputsAA01_C7OutputsVAA11_GraphValueVyxG_AA01_C6InputsVtFZTq',
+    '_$s7SwiftUI14ToolbarContentPAAE05_makeC07content6inputsAA01_C7OutputsVAA11_GraphValueVyxG_AA01_C6InputsVtFZ',
+    '_$s7SwiftUI19UIViewRepresentableP12sizeThatFits_6uiView7contextSo6CGSizeVSgAA08ProposedI4SizeV_0C4TypeQzAA0cD7ContextVyxGtFTq',
+    '_$s7SwiftUI19UIViewRepresentablePAAE12sizeThatFits_6uiView7contextSo6CGSizeVSgAA08ProposedI4SizeV_0C4TypeQzAA0cD7ContextVyxGtF',
+    '_$s7SwiftUI5ShapeP12sizeThatFitsySo6CGSizeVAA16ProposedViewSizeVFTq',
+    '_$s7SwiftUI5ShapePAAE12sizeThatFitsySo6CGSizeVAA16ProposedViewSizeVF',
+    '_$s5UIKit13UIContentViewP8supportsySbAA0B13Configuration_pFTq',
+    '_$s5UIKit13UIContentViewPAAE8supportsySbAA0B13Configuration_pF',
+}
+
+
+def compile_all(work, *, mobile=False, diagnostics=(), ios15=False):
     sdk = Path(subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip())
     ios = sdk / 'System/iOSSupport'
     frameworks = ios / 'System/Library/Frameworks'
     common = ['swiftc', '-sdk', sdk, '-O', '-whole-module-optimization', '-enable-library-evolution', '-parse-as-library']
     if mobile:
-        common += ['-D', 'ENCORE_MOBILE', '-target-cpu', 'apple-a9', '-Xfrontend', '-disable-autolink-framework', '-Xfrontend', 'ActivityKit']
+        common += ['-D', 'ENCORE_MOBILE']
+        if ios15:
+            common += ['-D', 'ENCORE_IOS15']
+        common += ['-target-cpu', 'apple-a9', '-Xfrontend', '-disable-autolink-framework', '-Xfrontend', 'ActivityKit']
     catalyst = ['-target', 'arm64-apple-ios16.0-macabi', '-F', frameworks, '-I', ios / 'usr/include']
     desktop = ['-target', 'arm64-apple-macosx13.0']
 
@@ -103,14 +201,15 @@ def compile_all(work, *, mobile=False, diagnostics=()):
         import build_baseline
         import build_missing
         pool = ThreadPoolExecutor(4)
-        baseline = pool.submit(build_baseline.compile_objects, work / 'base', sdk)
-        newer_foundation = pool.submit(compile_foundation, work, sdk, common + catalyst, desktop, run)
+        baseline = pool.submit(build_baseline.compile_objects, work / 'base', sdk, ios15=ios15)
+        newer_foundation = pool.submit(compile_foundation, work, sdk, common + catalyst, desktop, run, ios15=ios15)
         swiftdata = pool.submit(compile_swiftdata, work, common, catalyst, run)
-        missing_api = pool.submit(build_missing.compile_objects, work)
+        missing_api = pool.submit(build_missing.compile_objects, work, ios15=ios15)
 
     resources = SHIMS / 'resources'
-    run(common + catalyst + ['-module-name', 'DeveloperToolsSupport', '-emit-module',
-                             '-emit-module-path', 'DeveloperToolsSupport.swiftmodule', resources / 'dts.swift'])
+    run(common + catalyst + ['-module-name', 'EncoreDTS', '-Xfrontend', '-module-abi-name',
+                             '-Xfrontend', 'DeveloperToolsSupport', '-emit-module',
+                             '-emit-module-path', 'EncoreDTS.swiftmodule', resources / 'dts.swift'])
     for module, files, obj in [
         ('Observation', (SHIMS / 'observation').glob('*.swift'), 'observation.o'),
         ('EncoreSwiftUIExt', [SHIMS / 'extensions/ext.swift'], 'ext.o'),
@@ -126,9 +225,13 @@ def compile_all(work, *, mobile=False, diagnostics=()):
     if mobile:
         # Use each app's own asset catalog. No ChatGPT resources in this build.
         (work / 'glyphs.c').write_text('const void *encore_symbol(const char *s, long *len) { *len=0; return 0; }\n')
-        run(common + catalyst + ['-module-name', 'EncoreIntents', '-emit-object',
-                                 *sorted((SHIMS / 'intents').glob('*.swift')), *sorted((SHIMS / 'mobile').glob('*.swift')),
-                                 SHIMS / 'widgets/IntentConfiguration.swift', '-o', 'intents.o'])
+        mobile_swift = [path for path in sorted((SHIMS / 'mobile').glob('*.swift')) if not ios15 or path.name != 'Regex.swift']
+        if ios15:
+            run(common + catalyst + ['-module-name', 'EncoreIntents', '-emit-object', *mobile_swift, '-o', 'intents.o'])
+        else:
+            run(common + catalyst + ['-module-name', 'EncoreIntents', '-emit-object',
+                                     *sorted((SHIMS / 'intents').glob('*.swift')), *mobile_swift,
+                                     SHIMS / 'widgets/IntentConfiguration.swift', '-o', 'intents.o'])
         target_platform(work / 'intents.o')
     else:
         package(BUNDLE, work / 'glyphs.c')
@@ -138,38 +241,35 @@ def compile_all(work, *, mobile=False, diagnostics=()):
     compat_symbols.resolve(SHIMS, BASE, work, mobile=mobile)
     if mobile:
         with (work / 'aliases.s').open('a') as aliases:
-            for folder in ('intents', 'mobile', 'widgets'):
+            for folder in (('mobile',) if ios15 else ('intents', 'mobile', 'widgets')):
                 for pair in (SHIMS / folder / 'aliases.txt').read_text().splitlines():
                     if not pair.strip():
                         continue
                     target, source = pair.split()
                     aliases.write(f'\n.globl {target}\n.set {target}, {source}\n')
         # Use the same names for the exported aliases and extension-only weak bindings.
-        widget_names = (SHIMS / 'widgets/aliases.txt').read_text().splitlines()
-        widget_names.extend((SHIMS / 'widgets/weak.txt').read_text().splitlines())
+        if ios15:
+            widget_names = [line for line in (SHIMS / 'widgets/weak.txt').read_text().splitlines()
+                            if line.strip() and '_AppIntents_' not in line]
+        else:
+            widget_names = (SHIMS / 'widgets/aliases.txt').read_text().splitlines()
+            widget_names.extend((SHIMS / 'widgets/weak.txt').read_text().splitlines())
         (work / 'WidgetBindings.inc').write_text(''.join(
             f'WIDGET_BINDING(widgetRef{i}, "{pair.split()[0]}")\n'
             for i, pair in enumerate(widget_names) if pair.strip()))
     run(['clang', *desktop, '-c', 'aliases.s', '-o', 'aliases.o'])
     run(['clang', *desktop, '-c', SHIMS / 'subviews/Version.s', '-o', 'version.o'])
-    objects = [LOCAL / f if not mobile and f.startswith('base/') else work / f for f in OBJECTS] + [work / 'version.o']
-    reexports = [f'-Wl,-reexport_library,{BASE}/rx/libswift{lib}.tbd' for lib in ['Network', 'UIKit', 'CoreGraphics']] if not mobile else []
+    objects = link_objects(work, mobile)
+    reexports = [f'-Wl,-reexport_library,{BASE}/rx/libswift{lib}.tbd' for lib in REEXPORTS] if not mobile else []
     install_name = '/usr/lib/encorecompat.dylib'
     if mobile:
-        # Avoid the other app's placeholder exports and application-specific overrides.
-        objects = [o for o in objects if o.name not in ('override.o', 'sync.o', 'financekit.o', 'marketplace.o',
-                                                          'ai_next_thunk.o')]  # replaced by shims/mobile/AsyncIterator*
-        # Its picker types would stand beside iOS 16's own, which SwiftUI's PhotosPicker takes.
-        objects = [o for o in objects if o.parent.name != 'photosui']
         objects.append(work / 'intents.o')
         traits = SHIMS / 'trait-storage'
         run(common + desktop + ['-module-name', 'UIKit', '-import-objc-header', traits / 'Traits.h',
                                 '-emit-object', traits / 'Traits.swift', '-o', 'traits.o'])
-        objects = [work / 'traits.o' if obj == work / 'base/uishim/uikit_shim.o' else obj for obj in objects]
         run(common + catalyst + ['-module-name', 'EncoreLazyState', '-emit-object',
                                  SHIMS / 'lazystate/LazyState.swift', '-o', 'ls.o'])
         target_platform(work / 'ls.o')
-        objects = [work / 'ls.o' if obj == work / 'base/lazystate/ls.o' else obj for obj in objects]
         run(common + desktop + ['-module-name', 'EncoreWidgets', '-emit-object',
                                 SHIMS / 'widgets/Widgets.swift', '-o', 'widgets.o'])
         objects.append(work / 'widgets.o')
@@ -183,10 +283,11 @@ def compile_all(work, *, mobile=False, diagnostics=()):
                                 '-Xfrontend', 'SwiftUI', '-emit-object', SHIMS / 'widgets/ControlWidget.swift',
                                 '-o', 'widget-controls.o'])
         objects.append(work / 'widget-controls.o')
-        run(common + desktop + ['-module-name', 'EncoreIntentButton', '-Xfrontend', '-module-abi-name',
-                                '-Xfrontend', '_AppIntents_SwiftUI', '-emit-object', SHIMS / 'widgets/IntentButton.swift',
-                                '-o', 'intent-button.o'])
-        objects.append(work / 'intent-button.o')
+        if not ios15:
+            run(common + desktop + ['-module-name', 'EncoreIntentButton', '-Xfrontend', '-module-abi-name',
+                                    '-Xfrontend', '_AppIntents_SwiftUI', '-emit-object', SHIMS / 'widgets/IntentButton.swift',
+                                    '-o', 'intent-button.o'])
+            objects.append(work / 'intent-button.o')
         objects.append(work / 'controls.o')
         run(common + catalyst + ['-Xfrontend', '-disable-autolink-frameworks', '-module-name', 'CoreLocationSeam',
                                  '-module-abi-name', 'CoreLocation', '-emit-object',
@@ -251,9 +352,18 @@ def compile_all(work, *, mobile=False, diagnostics=()):
                 reexports.append(f'-Wl,-reexport_library,{declaration}')
             else:
                 objects.append(declaration)
+        stubs = None
+        extra_frameworks = []
+        if ios15:
+            import ios15_foundation
+            ios15_tbds = Path(os.environ.get('ENCORE_IOS15_TBDS', str(ROOT / 'build/ios15/19E258/tbds'))).resolve()
+            stubs = ios15_foundation.prepare_link_stubs(work, ios15_tbds, declarations)
         for overlay in ('CoreGraphics', 'HealthKit', 'PhotosUI'):
             decl = work / f'libswift{overlay}.tbd'
-            # These overlays are re-exported by install name only.
+            symbols = ['_encore_reexport_dummy']
+            if overlay == 'CoreGraphics' and stubs:
+                symbols = sorted(set(symbols) | stubs['moved_coregraphics'])
+            entries = ', '.join("'%s'" % name for name in symbols)
             decl.write_text(f"""--- !tapi-tbd
 tbd-version: 4
 targets: [ arm64-macos ]
@@ -261,18 +371,25 @@ install-name: '/usr/lib/swift/libswift{overlay}.dylib'
 current-version: 1.0.0
 exports:
   - targets: [ arm64-macos ]
-    symbols: [ _encore_reexport_dummy ]
+    symbols: [ {entries} ]
 ...
 """)
             reexports.append(f'-Wl,-reexport_library,{decl}')
-    run(['clang', '-target', 'arm64-apple-macosx14.0', '-mcpu=apple-a9', '-isysroot', sdk, '-F', frameworks,
+    if mobile and stubs:
+        objects.extend(stubs['libraries'])
+        extra_frameworks = ['-F', str(stubs['frameworks'])]
+    link_extra = [*AUDIO_LINK, '-licucore', '-lc++', '-I', work, '-DENCORE_WIDGET_BINDINGS'] + (['-DENCORE_IOS15'] if ios15 else []) if mobile else []
+    run(['clang', '-target', 'arm64-apple-macosx14.0', '-mcpu=apple-a9', '-isysroot', sdk, *extra_frameworks, '-F', frameworks,
          '-dynamiclib', '-install_name', install_name,
          '-Wl,-undefined,dynamic_lookup', '-Wl,-not_for_dyld_shared_cache', *reexports,
          *(['-Wl,-unexported_symbols_list,foundation.unexport'] if mobile else []),
          '-o', 'compat.dylib', SHIMS / 'runtime/compat.c', SHIMS / 'subviews/Traits.c', 'stubs.s',
-         *objects, *([*AUDIO_LINK, '-licucore', '-lc++', '-I', work, '-DENCORE_WIDGET_BINDINGS'] if mobile else []), '-L' + str(sdk / 'usr/lib/swift'), '-lswiftCore', '-lswiftDispatch', '-lswift_Concurrency'])
+         *objects, *link_extra, '-L' + str(sdk / 'usr/lib/swift'), '-lswiftCore', '-lswiftDispatch', '-lswift_Concurrency'])
     result = work / 'compat.dylib'
-    target_platform(result, device=True)
+    target_platform(result, device=True, minimum=0x0f0401 if (mobile and ios15) else None)
+    if mobile and ios15:
+        import macho
+        macho.weaken_imports(result, IOS15_WEAK_IMPORTS)
     if mobile:
         # Non-lazy weakening cannot fix lazy calls under RTLD_NOW. Require
         # named providers for every mandatory reference in the mobile build.
@@ -285,32 +402,94 @@ exports:
         # iOS 16.0 has it as a private framework: its names come from the one the app loaded (encore_present_path in the patcher).
         if '(from ActivityKit)' in imports:
             raise ValueError('ActivityKit is bound to its public path, which iOS 16.0 does not have')
-        absent = absent_imports(imports)
+        folder = Path(os.environ.get('ENCORE_IOS15_TBDS', str(ROOT / 'build/ios15/19E258/tbds'))).resolve() if ios15 else ROOT / 'build/sdk131/ios16_tbds'
+        absent = absent_imports(imports, folder=folder, binary=result)
         if absent:
-            raise ValueError('iOS 16 does not have: ' + repr(absent))
+            raise ValueError(('iOS 15.4.1' if ios15 else 'iOS 16') + ' does not have: ' + repr(absent))
     weaken_flat_imports(result)
     run(['codesign', '-f', '-s', '-', result])
     run(['codesign', '-v', result])
     return result
 
 
-def absent_imports(listing):
-    """Mandatory imports that iOS 16 does not have in the library they are bound to. One of them keeps every app from launching."""
-    folder, names = ROOT / 'build/sdk131/ios16_tbds', {}
+_provider_files = {}
+
+
+def _provider_leaf(install_name):
+    base = install_name.rsplit('/', 1)[-1]
+    if base.endswith('.dylib'):
+        base = base[:-6]
+        if '.' in base:
+            base = base.split('.', 1)[0]
+    return base
+
+
+def provider_declarations(folder, library):
+    """All .tbd files for an nm provider name (versioned /usr/lib names included)."""
+    folder = Path(folder)
+    key = str(folder)
+    if key not in _provider_files:
+        index = {}
+        for path in sorted(folder.glob('*.tbd')):
+            text = path.read_text(errors='ignore')
+            match = re.search(r"install-name:\s*'([^']+)'", text)
+            leaf = _provider_leaf(match.group(1) if match else path.name[:-4])
+            index.setdefault(leaf, []).append(path)
+        _provider_files[key] = index
+    return _provider_files[key].get(library, [])
+
+
+def provider_declaration(folder, library):
+    """The first .tbd for an nm provider name, or None."""
+    files = provider_declarations(folder, library)
+    return files[0] if files else None
+
+
+def reexported_libraries(binary):
+    """Install names of libraries a thin arm64 dylib re-exports."""
+    data = Path(binary).read_bytes()
+    if len(data) < 32 or struct.unpack_from('<I', data, 0)[0] != 0xfeedfacf:
+        return []
+    ncmds = struct.unpack_from('<I', data, 16)[0]
+    off, paths = 32, []
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from('<II', data, off)
+        if cmd == 0x8000001F:  # LC_REEXPORT_DYLIB
+            start = off + struct.unpack_from('<I', data, off + 8)[0]
+            end = data.index(b'\0', start, off + size)
+            paths.append(data[start:end].decode())
+        off += size
+    return paths
+
+
+def absent_imports(listing, folder=ROOT / 'build/sdk131/ios16_tbds', binary=None):
+    """Mandatory imports that the host does not have in the library they are bound to. One of them keeps every app from launching."""
+    names = {}
 
     def exported(library):
         if library not in names:
-            files = [f for f in (folder / (library + '.tbd'), folder / (library + '.dylib.tbd')) if f.exists()]
-            text = files[0].read_text() if files else ''
+            files = provider_declarations(folder, library)
             names[library] = set()      # libraries can re-export each other
-            names[library] = set(re.findall(r'[\w$.]+', text))
-            for listed in re.findall(r'reexported-libraries:.*?libraries:\s*\[(.*?)\]', text, re.S):
-                for path in re.findall(r"'([^']+)'", listed):
-                    names[library] = names[library] | exported(Path(path).name.replace('.dylib', '') if not path.endswith('.dylib') else Path(path).stem)
+            for file in files:
+                text = file.read_text(errors='ignore')
+                names[library] = names[library] | set(re.findall(r'[\w$.]+', text))
+                for listed in re.findall(r'reexported-libraries:.*?libraries:\s*\[(.*?)\]', text, re.S):
+                    for path in re.findall(r"'([^']+)'", listed):
+                        names[library] = names[library] | exported(Path(path).name.replace('.dylib', '') if not path.endswith('.dylib') else Path(path).stem)
         return names[library]
-    return ['%s (%s)' % (name, library) for name, library in re.findall(r'\(undefined\) external (\S+) \(from ([^)]*)\)', listing)
-            if exported(library) and name not in exported(library) and name.replace('_OBJC_CLASS_$_', '') not in exported(library)
-            and name.replace('_OBJC_METACLASS_$_', '') not in exported(library)]
+    missing = ['%s (%s)' % (name, library) for name, library in re.findall(r'\(undefined\) external (\S+) \(from ([^)]*)\)', listing)
+               if exported(library) and name not in exported(library) and name.replace('_OBJC_CLASS_$_', '') not in exported(library)
+               and name.replace('_OBJC_METACLASS_$_', '') not in exported(library)]
+    if binary:
+        # Ordinal-zero imports resolve through the dylib's own exports and re-exports.
+        available = set()
+        for path in reexported_libraries(binary):
+            available |= exported(lib_leaf(path))
+        for name in re.findall(r'^\s*\(undefined\) external (\S+)\s*$', listing, re.M):
+            if name in available or name.replace('_OBJC_CLASS_$_', '') in available or name.replace('_OBJC_METACLASS_$_', '') in available:
+                continue
+            missing.append('%s (%s)' % (name, lib_leaf(binary)))
+    return missing
 
 
 def weaken_flat_imports(path):

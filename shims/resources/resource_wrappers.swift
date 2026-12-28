@@ -1,10 +1,10 @@
 import UIKit
 import SwiftUI
-import DeveloperToolsSupport
+import EncoreDTS
 
 extension Color {
   @_silgen_name("$s7SwiftUI5ColorVyAC21DeveloperToolsSupport0C8ResourceVcfC")
-  public init(encoreResource resource: DeveloperToolsSupport.ColorResource) {
+  public init(encoreResource resource: EncoreDTS.ColorResource) {
     self.init(resource.name, bundle: resource.bundle)
   }
 }
@@ -38,7 +38,7 @@ private func systemGlyph(_ path: String, configuration: UIImage.SymbolConfigurat
 }
 #endif
 
-func localSymbol(_ resource: DeveloperToolsSupport.ImageResource) -> UIImage? {
+func localSymbol(_ resource: EncoreDTS.ImageResource) -> UIImage? {
     let name = resource.name
     #if ENCORE_MOBILE
     // A custom symbol may be present in its bundle but have no backing
@@ -72,7 +72,7 @@ func localSymbol(_ resource: DeveloperToolsSupport.ImageResource) -> UIImage? {
 }
 
 private var seenNames = Set<String>()
-func diagnoseAsset(_ resource: DeveloperToolsSupport.ImageResource, _ source: String) {
+func diagnoseAsset(_ resource: EncoreDTS.ImageResource, _ source: String) {
     #if TRACE_ASSETS
     if Thread.isMainThread, seenNames.count < 150, seenNames.insert(source + resource.name).inserted {
         let image = UIImage(named: resource.name, in: resource.bundle, compatibleWith: nil)
@@ -84,7 +84,7 @@ func diagnoseAsset(_ resource: DeveloperToolsSupport.ImageResource, _ source: St
 
 extension Image {
   @_silgen_name("$s7SwiftUI5ImageVyAC21DeveloperToolsSupport0C8ResourceVcfC")
-  public init(encoreResource resource: DeveloperToolsSupport.ImageResource) {
+  public init(encoreResource resource: EncoreDTS.ImageResource) {
     if let image = localSymbol(resource) {
         self.init(uiImage: image)
         return

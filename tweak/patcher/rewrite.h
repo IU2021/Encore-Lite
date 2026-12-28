@@ -46,6 +46,7 @@ struct RewriteSettings {
     std::vector<std::string> reexportedLibraries;            // by the compat library
     std::unordered_set<std::string> catalog;                 // "leaf\tsymbol"
     std::string runtimeHooks;                                // the section this system's Swift reads replacements from; empty: leave it
+    bool preferHostProviders = false;                        // route moved symbols to this OS's overlays before Encore
 };
 
 struct RewriteReport {

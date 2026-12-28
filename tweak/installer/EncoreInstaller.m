@@ -6,7 +6,7 @@
 // Create /private/var/tmp/encore-installer.off to get the system's own behaviour back.
 #import "../AppleApps.h"
 #import "../DecryptDayMode.h"
-#import "../System.h"
+#import "../Capabilities.h"
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <objc/message.h>
@@ -277,12 +277,12 @@ static void hookTestFlight(void) {
 __attribute__((constructor)) static void start(void) {
     // Nothing at all while the App Store is still being loaded: EncoreStore.m says why.
     if (!strcmp(getprogname(), "AppStore")) {
-        dispatch_async(dispatch_get_main_queue(), ^{ if (ELSystemHere()) hookPages(); });
+        dispatch_async(dispatch_get_main_queue(), ^{ if (ELCapabilityEnabled(ELCapInstaller)) hookPages(); });
         return;
     }
     @autoreleasepool {
         // iOS 17 has the same methods with the same types, except the one about conflicts, which hook() then leaves out.
-        if (!ELSystemHere()) return;
+        if (!ELCapabilityEnabled(ELCapInstaller)) return;
         if (!strcmp(getprogname(), "TestFlight")) {
             if ([NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.TestFlight"]) hookTestFlight();
             return;

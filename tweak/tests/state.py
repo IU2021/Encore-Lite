@@ -32,19 +32,26 @@ class Phone:
                                        env={**os.environ, 'ENCORE_TEST_ROOT': str(self.root), 'ENCORE_SYSTEM': self.system, **self.more}).returncode
         return time.time() - began > 3.5
 
-    def app(self, uuid, program=True):
+    def app(self, uuid, program=True, *, identifier=None, minimum='99.0', encrypted=True, load=None, version='1'):
         """One for an iOS that no Mac has either: it is listed, and nothing is done to it."""
         path = self.apps / uuid / 'App.app'
         path.mkdir(parents=True)
-        (path / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'App', 'CFBundleIdentifier': 'com.example.' + uuid.lower(), 'MinimumOSVersion': '99.0', 'CFBundleVersion': '1'}))
+        (path / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'App', 'CFBundleIdentifier': identifier or 'com.example.' + uuid.lower(),
+                                                          'MinimumOSVersion': minimum, 'CFBundleVersion': version}))
         if program:
-            self.program(path)
+            self.program(path, encrypted=encrypted, load=load)
         return path
 
     @staticmethod
-    def program(path):
-        commands = struct.pack('<6I', 0x32, 24, 2, 15 << 16, 0, 0) + struct.pack('<6I', 0x2c, 24, 0x4000, 0x4000, 1, 0)
-        (path / 'App').write_bytes(struct.pack('<8I', 0xFEEDFACF, 0x100000C, 0, 2, 2, len(commands), 0, 0) + commands)
+    def program(path, encrypted=True, load=None):
+        commands = struct.pack('<6I', 0x32, 24, 2, 15 << 16, 0, 0) + struct.pack('<6I', 0x2c, 24, 0x4000, 0x4000, 1 if encrypted else 0, 0)
+        ncmds = 2
+        if load:
+            raw = load.encode() + b'\0'
+            size = (24 + len(raw) + 7) & ~7
+            commands += struct.pack('<6I', 0xc, size, 24, 0, 0, 0) + raw.ljust(size - 24, b'\0')
+            ncmds += 1
+        (path / 'App').write_bytes(struct.pack('<8I', 0xFEEDFACF, 0x100000C, 0, 2, ncmds, len(commands), 0, 0) + commands)
 
     def listed(self):
         return {a['id'] for a in plistlib.loads((self.state / 'status.plist').read_bytes())}
@@ -206,8 +213,82 @@ def anyway(phone):
     assert state() in ('waiting', 'failed') and phone.log.read_text().count('decrypting') > tried, state()
 
 
+FIXTURE = 'dev.px86.encorecompatpatched'
+
+
+def snapshot(path):
+    return {str(p.relative_to(path)): (s.st_ino, s.st_mtime_ns, s.st_ctime_ns, s.st_size, p.read_bytes() if p.is_file() and not p.is_symlink() else None)
+            for p in [path, *sorted(path.rglob('*'))] for s in [p.lstat()]}
+
+
+def isolated(phone):
+    """iOS 15.6 allows only the fixture: unrelated apps and stale launch records are never listed, held or changed."""
+    phone.more = {'ENCORE_TEST_IOS': '15.6'}
+    fixture = phone.app('F', identifier=FIXTURE, minimum='15.6', encrypted=False,
+                        load='@loader_path/Frameworks/encore-lite/EncoreApps16.dylib')
+    encrypted = phone.app('E', identifier='com.example.encrypted', minimum='17.0', encrypted=True)
+    unrelated = phone.app('U', identifier='com.example.unrelated', minimum='16.0', encrypted=False)
+    phone.state.mkdir(parents=True)
+    state = phone.choices.parent / 'encore-launch.plist'
+    state.write_bytes(plistlib.dumps({
+        'left': [str(unrelated), str(encrypted)], 'waits': [str(unrelated), str(encrypted)],
+        'failed': {str(unrelated): 'stale', str(encrypted): 'stale'},
+    }))
+    (phone.state / 'status.plist').write_bytes(plistlib.dumps([
+        {'id': 'com.example.unrelated', 'name': 'Unrelated', 'minimum': '16.0', 'state': 'waiting',
+         'restorable': False, 'kept': 0, 'version': '1'},
+    ]))
+    before = {p: snapshot(p) for p in (fixture, encrypted, unrelated)}
+    whole(phone, 'iOS 15 first')
+    assert phone.listed() == {FIXTURE}, phone.listed()
+    assert plistlib.loads(state.read_bytes()) == {'left': [], 'waits': [], 'failed': {}}, plistlib.loads(state.read_bytes())
+    assert all(snapshot(p) == before[p] for p in before), 'iOS 15 changed an unrelated or allowed app'
+    quiet(phone, 'iOS 15 after an unrelated app')
+
+
+def trialPolicy(phone):
+    """iOS 15.6 allows the fixture and the exact AIDA64 trial build; other builds and apps stay untouched."""
+    phone.more = {'ENCORE_TEST_IOS': '15.6'}
+    patched = '@loader_path/Frameworks/encore-lite/EncoreApps16.dylib'
+    fixture = phone.app('F', identifier=FIXTURE, minimum='15.6', encrypted=False, load=patched)
+    trial = phone.app('A', identifier='com.finalwire.aida64', minimum='16.0', encrypted=False, load=patched,
+                      version='1117')
+    wrong = phone.app('W', identifier='com.finalwire.aida64', minimum='16.0', encrypted=False, load=patched,
+                      version='1118')
+    amazon = phone.app('M', identifier='com.amazon.Amazon', minimum='16.0', encrypted=False, load=patched,
+                       version='910926.0')
+    unrelated = phone.app('U', identifier='com.example.unrelated', minimum='16.0', encrypted=False, load=patched)
+    before = {p: snapshot(p) for p in (fixture, trial, wrong, amazon, unrelated)}
+    whole(phone, 'iOS 15 trial policy')
+    assert phone.listed() == {FIXTURE, 'com.finalwire.aida64'}, phone.listed()
+    assert all(snapshot(p) == before[p] for p in before), 'policy changed an app'
+    status = {a['id']: a for a in plistlib.loads((phone.state / 'status.plist').read_bytes())}
+    assert set(status) == {FIXTURE, 'com.finalwire.aida64'}, status
+    quiet(phone, 'iOS 15 after trial policy')
+
+
+def exportBlocked(phone):
+    """Export fails before mutation both from the command line and from a queued request."""
+    phone.more = {'ENCORE_TEST_IOS': '15.6'}
+    fixture = phone.app('F', identifier=FIXTURE, minimum='15.6', encrypted=False,
+                        load='@loader_path/Frameworks/encore-lite/EncoreApps16.dylib')
+    before = snapshot(fixture)
+    env = {**os.environ, 'ENCORE_TEST_ROOT': str(phone.root), 'ENCORE_SYSTEM': '15.6', 'ENCORE_TEST_IOS': '15.6'}
+    result = subprocess.run([TOOL, 'export', FIXTURE], capture_output=True, text=True, timeout=20, env=env)
+    assert result.returncode == 1 and 'exporting is not supported on iOS 15' in result.stderr, (result.returncode, result.stderr)
+    exports = phone.root / 'private/var/tmp/encore-exports'
+    assert not exports.exists() and snapshot(fixture) == before
+    phone.choices.mkdir()
+    (phone.choices / FIXTURE).write_text('export')
+    whole(phone, 'iOS 15 export request')
+    said = plistlib.loads((phone.state / 'result.plist').read_bytes())[FIXTURE]
+    assert said['action'] == 'export' and 'exporting is not supported on iOS 15' in said['error'], said
+    assert not exports.exists() and snapshot(fixture) == before
+
+
 def main():
     cases = [(c, '16') for c in (anyway, libraries, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (nowhere, late, arrival, anyway)]
+    cases += [(c, '15.6') for c in (isolated, trialPolicy, exportBlocked)]
 
     def one(case):
         with tempfile.TemporaryDirectory(prefix='encore-state') as d:

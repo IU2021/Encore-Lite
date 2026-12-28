@@ -97,6 +97,9 @@ private enum UIKitText {
         get { shown }
         set { if let new = newValue as? UIContentUnavailableConfiguration, new != shown { shown = new; build() } }
     }
+    func supports(_ configuration: any UIContentConfiguration) -> Bool {
+        configuration is UIContentUnavailableConfiguration
+    }
     private let stack = UIStackView()
     private var backgroundView: UIView?
     private var margins: [NSLayoutConstraint] = []

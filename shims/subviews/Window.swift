@@ -79,7 +79,7 @@ private weak var sceneWindow: UIWindow?
             .first { window in
                 guard window.windowLevel == .normal, !window.isHidden,
                       let controller = window.rootViewController else { return false }
-                return controller is SceneHost<V> || String(reflecting: type(of: controller)).contains("UIHostingController")
+                return controller is SceneHost<V> || String(reflecting: type(of: controller)).range(of: "UIHostingController") != nil
             }
     }
     guard let window = sceneWindow else { return }

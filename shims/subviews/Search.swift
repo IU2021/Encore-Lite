@@ -142,46 +142,94 @@ extension View {
         encorePresented(isPresented).searchable(text: text, placement: placement, prompt: prompt)
     }
     nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable {
+        #if ENCORE_IOS15
+        encorePresented(isPresented).searchable(text: text, placement: placement, prompt: prompt)
+        #else
         encorePresented(isPresented).searchable(text: text, tokens: tokens, placement: placement, prompt: prompt, token: token)
+        #endif
     }
     nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, editableTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (Binding<C.Element>) -> T) -> some View where C.Element: Identifiable {
+        #if ENCORE_IOS15
+        searchable(text: text, placement: placement, prompt: prompt)
+        #else
         searchable(text: text, tokens: editableTokens, placement: placement, prompt: prompt) { token(encoreElement(editableTokens, $0)) }
+        #endif
     }
     nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, editableTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (Binding<C.Element>) -> T) -> some View where C.Element: Identifiable {
+        #if ENCORE_IOS15
+        encorePresented(isPresented).searchable(text: text, placement: placement, prompt: prompt)
+        #else
         encorePresented(isPresented).searchable(text: text, tokens: editableTokens, placement: placement, prompt: prompt) { token(encoreElement(editableTokens, $0)) }
+        #endif
     }
     nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: Text? = nil, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable {
+        #if ENCORE_IOS15
+        encorePresented(isPresented).searchable(text: text, placement: placement, prompt: prompt)
+        #else
         encorePresented(isPresented).searchable(text: text, tokens: tokens, placement: placement, prompt: prompt, token: token)
+        #endif
     }
     nonisolated public func searchable(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey) -> some View {
         encorePresented(isPresented).searchable(text: text, placement: placement, prompt: Text(prompt))
     }
     nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable {
+        #if ENCORE_IOS15
+        encorePresented(isPresented).searchable(text: text, placement: placement, prompt: Text(prompt))
+        #else
         encorePresented(isPresented).searchable(text: text, tokens: tokens, placement: placement, prompt: Text(prompt), token: token)
+        #endif
     }
     nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, editableTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (Binding<C.Element>) -> T) -> some View where C.Element: Identifiable {
+        #if ENCORE_IOS15
+        searchable(text: text, placement: placement, prompt: Text(prompt))
+        #else
         searchable(text: text, tokens: editableTokens, placement: placement, prompt: Text(prompt)) { token(encoreElement(editableTokens, $0)) }
+        #endif
     }
     nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, editableTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (Binding<C.Element>) -> T) -> some View where C.Element: Identifiable {
+        #if ENCORE_IOS15
+        encorePresented(isPresented).searchable(text: text, placement: placement, prompt: Text(prompt))
+        #else
         encorePresented(isPresented).searchable(text: text, tokens: editableTokens, placement: placement, prompt: Text(prompt)) { token(encoreElement(editableTokens, $0)) }
+        #endif
     }
     nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: LocalizedStringKey, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable {
+        #if ENCORE_IOS15
+        encorePresented(isPresented).searchable(text: text, placement: placement, prompt: Text(prompt))
+        #else
         encorePresented(isPresented).searchable(text: text, tokens: tokens, placement: placement, prompt: Text(prompt), token: token)
+        #endif
     }
     @_disfavoredOverload nonisolated public func searchable<P: StringProtocol>(text: Binding<String>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: P) -> some View {
         encorePresented(isPresented).searchable(text: text, placement: placement, prompt: Text(prompt))
     }
     @_disfavoredOverload nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View, P: StringProtocol>(text: Binding<String>, tokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: P, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable {
+        #if ENCORE_IOS15
+        encorePresented(isPresented).searchable(text: text, placement: placement, prompt: Text(prompt))
+        #else
         encorePresented(isPresented).searchable(text: text, tokens: tokens, placement: placement, prompt: Text(prompt), token: token)
+        #endif
     }
     @_disfavoredOverload nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, P: StringProtocol, T: View>(text: Binding<String>, editableTokens: Binding<C>, placement: SearchFieldPlacement = .automatic, prompt: P, @ViewBuilder token: @escaping (Binding<C.Element>) -> T) -> some View where C.Element: Identifiable {
+        #if ENCORE_IOS15
+        searchable(text: text, placement: placement, prompt: Text(prompt))
+        #else
         searchable(text: text, tokens: editableTokens, placement: placement, prompt: Text(prompt)) { token(encoreElement(editableTokens, $0)) }
+        #endif
     }
     @_disfavoredOverload nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, P: StringProtocol, T: View>(text: Binding<String>, editableTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: P, @ViewBuilder token: @escaping (Binding<C.Element>) -> T) -> some View where C.Element: Identifiable {
+        #if ENCORE_IOS15
+        encorePresented(isPresented).searchable(text: text, placement: placement, prompt: Text(prompt))
+        #else
         encorePresented(isPresented).searchable(text: text, tokens: editableTokens, placement: placement, prompt: Text(prompt)) { token(encoreElement(editableTokens, $0)) }
+        #endif
     }
     @_disfavoredOverload nonisolated public func searchable<C: RandomAccessCollection & RangeReplaceableCollection, T: View, P: StringProtocol>(text: Binding<String>, tokens: Binding<C>, suggestedTokens: Binding<C>, isPresented: Binding<Bool>, placement: SearchFieldPlacement = .automatic, prompt: P, @ViewBuilder token: @escaping (C.Element) -> T) -> some View where C.Element: Identifiable {
+        #if ENCORE_IOS15
+        encorePresented(isPresented).searchable(text: text, placement: placement, prompt: Text(prompt))
+        #else
         encorePresented(isPresented).searchable(text: text, tokens: tokens, placement: placement, prompt: Text(prompt), token: token)
+        #endif
     }
 }
 

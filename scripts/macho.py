@@ -5,6 +5,7 @@ app names or per-app paths are assumed.
 """
 import os
 import plistlib
+from pathlib import Path
 import struct
 import subprocess
 
@@ -214,14 +215,23 @@ def set_import_weak(data, ent):
 
 
 def read_entitlements(binpath):
-    """Original entitlements via ldid, with the compat entitlements merged in."""
-    r = subprocess.run(['ldid', '-e', binpath], capture_output=True)
+    """Original entitlements via ldid (or codesign), with the compat entitlements merged in."""
     ent = {}
-    if r.returncode == 0 and r.stdout.strip():
-        try:
+    try:
+        r = subprocess.run(['ldid', '-e', binpath], capture_output=True)
+        if r.returncode == 0 and r.stdout.strip():
             ent = plistlib.loads(r.stdout)
-        except Exception:
+    except (OSError, Exception):
+        ent = {}
+    if not ent:
+        try:
+            r = subprocess.run(['codesign', '-d', '--entitlements', ':-', binpath], capture_output=True)
+            if r.returncode == 0 and r.stdout.strip():
+                ent = plistlib.loads(r.stdout)
+        except (OSError, Exception):
             ent = {}
+    if not isinstance(ent, dict):
+        ent = {}
     for k in ALL_COMPAT_ENTITLEMENTS:
         ent.pop(k, None)
     for k in COMPAT_ENTITLEMENTS:
@@ -248,3 +258,66 @@ def set_dylib_path(data, old, new):
                 n += 1
         off += size
     return n
+
+
+def weaken_imports(path, names):
+    """Mark named imports weak in a linked dylib (classic dyld bind tables).
+
+    The linker may emit classic __DATA bind tables (not chained fixups) for
+    Catalyst-built dylibs.  Mark the named symbols weak both in the bind
+    opcodes and in the symbol table so dyld binds NULL on iOS 15.6 while the
+    same binary still binds the real symbol on newer systems.
+    """
+    names = {n.encode() if isinstance(n, str) else n for n in names}
+    data = bytearray(Path(path).read_bytes())
+    ncmds = struct.unpack_from('<I', data, 16)[0]
+    off, info, symtab = 32, None, None
+    for _ in range(ncmds):
+        cmd, cmdsize = struct.unpack_from('<II', data, off)
+        if cmd in (0x22, 0x80000022):       # LC_DYLD_INFO(_ONLY)
+            info = struct.unpack_from('<10I', data, off + 8)
+        elif cmd == 0x2:                     # LC_SYMTAB
+            symtab = struct.unpack_from('<4I', data, off + 8)
+        off += cmdsize
+    if not info or not symtab:
+        return 0
+
+    def uleb(q):
+        while data[q] & 0x80:
+            q += 1
+        return q + 1
+
+    changed = 0
+    for bind_off, bind_size in ((info[2], info[3]), (info[6], info[7])):
+        p, end = bind_off, bind_off + bind_size
+        while p < end:
+            b = data[p]
+            op, imm = b & 0xF0, b & 0x0F
+            p += 1
+            if op in (0x10, 0x30, 0x50, 0x90, 0xB0, 0xD0):
+                continue
+            if op in (0x20, 0x60, 0x70, 0x80, 0xA0):
+                p = uleb(p)
+            elif op == 0x40:
+                start = p
+                while p < end and data[p]:
+                    p += 1
+                name = bytes(data[start:p])
+                p += 1
+                if name in names and not imm & 1:
+                    data[start - 1] = b | 1
+                    changed += 1
+            elif op == 0xC0:
+                p = uleb(uleb(p))
+    if not changed:
+        return 0
+    symoff, nsyms, stroff, strsize = symtab
+    for i in range(nsyms):
+        n_strx, n_type, n_sect, n_desc, n_value = struct.unpack_from('<IBBHQ', data, symoff + i * 16)
+        if n_type != 0x01 or not n_strx:
+            continue
+        end = data.index(0, stroff + n_strx)
+        if bytes(data[stroff + n_strx:end]) in names:
+            struct.pack_into('<H', data, symoff + i * 16 + 6, n_desc | 0x0040)
+    Path(path).write_bytes(bytes(data))
+    return changed

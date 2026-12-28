@@ -2,11 +2,16 @@
 PATH="@ROOT@/usr/bin:@ROOT@/bin:@ROOT@/usr/sbin:@ROOT@/sbin:$PATH"
 case "$1" in
 remove)
-    case "$(uname -r)" in 22.*) more=CommCenter ;; *) more= ;; esac
-    for name in installd appstored AppStore TestFlight $more installcoordinationd com.apple.MobileInstallationHelperService; do
-        killall -9 "$name" 2>/dev/null
-    done
-    uicache -a 2>/dev/null ;;
+    # On iOS 15 the installer hooks and control app are not registered.
+    case "$(uname -r)" in
+    21.*) ;;
+    *)
+        case "$(uname -r)" in 22.*) more=CommCenter ;; *) more= ;; esac
+        for name in installd appstored AppStore TestFlight $more installcoordinationd com.apple.MobileInstallationHelperService; do
+            killall -9 "$name" 2>/dev/null
+        done
+        uicache -a 2>/dev/null ;;
+    esac ;;
 purge)
     rm -rf @STATE@ ;;
 esac

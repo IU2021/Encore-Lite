@@ -3,6 +3,19 @@
 import SwiftUI
 import WidgetKit
 
+#if ENCORE_IOS15
+@_silgen_name("encore_widget_configured") private func encoreWidgetConfigured(_ kind: UnsafePointer<CChar>)
+@_silgen_name("encore_widget_rendering") private func encoreWidgetRendering(_ kind: UnsafePointer<CChar>)
+
+func encoreTrackedWidget<Entry, Content>(_ kind: String, _ content: @escaping (Entry) -> Content) -> (Entry) -> Content {
+    kind.withCString { encoreWidgetConfigured($0) }
+    return { entry in
+        kind.withCString { encoreWidgetRendering($0) }
+        return content(entry)
+    }
+}
+#endif
+
 extension StaticConfiguration {
     @_silgen_name("$encoreStaticConfiguration")
     public init<Provider: TimelineProvider>(encoreKind kind: String, provider: Provider,

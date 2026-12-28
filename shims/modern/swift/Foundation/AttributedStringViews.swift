@@ -572,6 +572,17 @@ extension AttributeContainer {
         return result
     }
 
+#if ENCORE_IOS15
+    // iOS 15's AttributedStringKey has no run boundary requirements; keep the
+    // common case (the default nil/true behavior) without importing them.
+    public func filter(inheritedByAddedText: Bool) -> AttributeContainer {
+        inheritedByAddedText ? self : AttributeContainer()
+    }
+
+    public func filter(runBoundaries: AttributedString.AttributeRunBoundaries?) -> AttributeContainer {
+        runBoundaries == nil ? self : AttributeContainer()
+    }
+#else
     public func filter(inheritedByAddedText: Bool) -> AttributeContainer {
         _encoreFiltered { $0.inheritedByAddedText == inheritedByAddedText }
     }
@@ -579,6 +590,7 @@ extension AttributeContainer {
     public func filter(runBoundaries: AttributedString.AttributeRunBoundaries?) -> AttributeContainer {
         _encoreFiltered { $0.runBoundaries == runBoundaries }
     }
+#endif
 }
 
 // MARK: String.data(using:) is in Strings.swift

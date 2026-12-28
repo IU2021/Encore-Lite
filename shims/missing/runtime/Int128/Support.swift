@@ -35,10 +35,9 @@ extension UInt128: CustomReflectable { public var customMirror: Mirror { Mirror(
 
 extension Duration {
     public var attoseconds: Int128 {
-        let words = unsafeBitCast(self, to: (high: Int64, low: UInt64).self)
-        return Int128(_low: words.low, _high: words.high)
+        Int128(_low: _low, _high: _high)
     }
-    public init(attoseconds: Int128) { self = unsafeBitCast((high: attoseconds._high, low: attoseconds._low), to: Duration.self) }
+    public init(attoseconds: Int128) { self.init(_high: attoseconds._high, low: attoseconds._low) }
 }
 
 // The containers' own methods for them, by way of the ones for anything that can be coded.

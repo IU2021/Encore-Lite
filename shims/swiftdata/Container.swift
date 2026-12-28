@@ -115,7 +115,7 @@ public class ModelContainer: Equatable, @unchecked Sendable {
         guard Set(configurations.map(\.name)).count == configurations.count else { throw SwiftDataError.duplicateConfiguration }
         for configuration in configurations {
             if configuration.name.utf8.count > 200 { throw SwiftDataError.configurationFileNameTooLong }
-            if configuration.name.contains("/") { throw SwiftDataError.configurationFileNameContainsInvalidCharacters }
+            if configuration.name.range(of: "/") != nil { throw SwiftDataError.configurationFileNameContainsInvalidCharacters }
         }
         let infos = EntityInfo.closure(schema.types + configurations.flatMap { $0.schema?.types ?? [] })
         do {

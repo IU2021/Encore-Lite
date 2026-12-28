@@ -296,8 +296,7 @@ struct StoreButtons: View {
                 }.disabled(restoring)
             }
             if shows(.redeemCode) { Button("Redeem Code") {
-                guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }) else { return }
-                Task { @MainActor in try? await AppStore.presentOfferCodeRedeemSheet(in: scene) }
+                SKPaymentQueue.default().presentCodeRedemptionSheet()
             } }
             if let signIn, chosen[.signIn] != .hidden { Button("Sign In", action: signIn) }
             if isPresented, shows(.cancellation) { Button("Cancel") { dismiss() } }

@@ -158,7 +158,13 @@ class Cache:
         self.maps.sort()
         self.starts = [m[0] for m in self.maps]
         main = self.mm[main_path]
-        io, ic = struct.unpack_from('<II', main, 0x1C0)
+        # Older caches store the image list immediately after mappingCount.
+        header_size, = struct.unpack_from('<I', main, 16)
+        io, ic = struct.unpack_from('<II', main, 24)
+        if not ic and header_size >= 0x1C8:
+            io, ic = struct.unpack_from('<II', main, 0x1C0)
+        if not ic or io < header_size or io + 32 * ic > len(main):
+            raise ValueError('Invalid shared cache image table')
         self.images = []
         for i in range(ic):
             addr, _, _, poff, _ = struct.unpack_from('<QQQII', main, io + 32 * i)

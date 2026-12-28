@@ -94,7 +94,11 @@ public struct PresentationBackgroundInteraction: Sendable {
     public static var enabled: Self { Self(kind: 1) }
     public static var disabled: Self { Self(kind: 2) }
     public static func enabled(upThrough detent: PresentationDetent) -> Self {
+#if ENCORE_IOS15
+        Self(kind: 1, detent: "")
+#else
         Self(kind: 1, detent: detent == .medium ? "com.apple.UIKit.medium" : detent == .large ? "com.apple.UIKit.large" : "")
+#endif
     }
 }
 public struct MenuActionDismissBehavior: Equatable {

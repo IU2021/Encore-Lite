@@ -10,7 +10,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import "../Localization.h"
-#import "../System.h"
+#import "../Capabilities.h"
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <os/log.h>
@@ -350,5 +350,5 @@ static void begin(void) {
 
 __attribute__((constructor)) static void start(void) {
     // NSProcessInfo only on the main queue: see begin().
-    dispatch_async(dispatch_get_main_queue(), ^{ if (ELSystemHere()) begin(); });
+    dispatch_async(dispatch_get_main_queue(), ^{ if (ELCapabilityEnabled(ELCapStore)) begin(); });
 }

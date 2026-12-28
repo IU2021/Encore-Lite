@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/event.h>
+#include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -95,6 +96,8 @@ static void scan(void) {
 }
 
 int main(void) {
+    struct utsname os;
+    if (!uname(&os) && !strncmp(os.release, "21.", 3)) return 0;     // iOS 15 has no widget-memory support yet
     int queue = kqueue();
     struct kevent change;
     EV_SET(&change, 1, EVFILT_PROC, EV_ADD | EV_CLEAR, NOTE_FORK, 0, NULL);

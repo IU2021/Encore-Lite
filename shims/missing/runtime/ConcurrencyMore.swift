@@ -31,6 +31,11 @@ import _Concurrency
     }
 }
 
+#if ENCORE_IOS15
+// A job is one pointer; its priority is in the flags after the object header and the scheduler's two words.
+private func priorityByte(_ job: Builtin.Job) -> UInt8 { UInt8(truncatingIfNeeded: unsafeBitCast(job, to: UnsafeRawPointer.self).load(fromByteOffset: 32, as: UInt32.self)) }
+#endif
+
 @frozen public struct JobPriority: Sendable {
     public typealias RawValue = UInt8
     public var rawValue: UInt8
@@ -40,7 +45,11 @@ extension EncoreConcurrencyMore::JobPriority: Equatable { public static func == 
 extension EncoreConcurrencyMore::JobPriority: Comparable { public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue } }
 
 extension UnownedJob {
+#if ENCORE_IOS15
+    @_silgen_name("$sScJ8prioritys11JobPriorityVvg") public func encorePriority() -> EncoreConcurrencyMore::JobPriority { .init(byte: priorityByte(unsafeBitCast(self, to: Builtin.Job.self))) }
+#else
     @_silgen_name("$sScJ8prioritys11JobPriorityVvg") public func encorePriority() -> EncoreConcurrencyMore::JobPriority { .init(byte: encoreExecutorJobPriority(unsafeBitCast(self, to: UnsafeRawPointer.self))) }
+#endif
     @_silgen_name("$sScJ11descriptionSSvg") public func encoreDescription() -> String { "UnownedJob(\(unsafeBitCast(self, to: UInt.self)))" }
 }
 extension TaskPriority {

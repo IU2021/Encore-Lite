@@ -38,19 +38,19 @@ public protocol PresentationSizing {
 }
 @available(iOS 17.0, *)
 public struct AutomaticPresentationSizing: PresentationSizing, Sendable {
-    public func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { .unspecified }
+    public func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { ProposedViewSize(width: nil, height: nil) }
 }
 @available(iOS 17.0, *)
 public struct FormPresentationSizing: PresentationSizing, Sendable {
-    public func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { .unspecified }
+    public func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { ProposedViewSize(width: nil, height: nil) }
 }
 @available(iOS 17.0, *)
 public struct PagePresentationSizing: PresentationSizing, Sendable {
-    public func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { .unspecified }
+    public func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { ProposedViewSize(width: nil, height: nil) }
 }
 @available(iOS 17.0, *)
 public struct FittedPresentationSizing: PresentationSizing, Sendable {
-    public func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { .unspecified }
+    public func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { ProposedViewSize(width: nil, height: nil) }
 }
 @available(iOS 17.0, *)
 extension PresentationSizing where Self == FittedPresentationSizing { public static var fitted: Self { Self() } }

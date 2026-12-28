@@ -21,7 +21,6 @@ extern __attribute__((swiftcall)) void swift_task_enqueue(void *job, ExecutorRef
 extern __attribute__((swiftcall)) void swift_job_run(void *job, ExecutorRef executor);
 extern __attribute__((swiftcall)) bool swift_task_isCurrentExecutor(ExecutorRef executor);
 extern __attribute__((swiftcall)) void *swift_task_getCurrent(void);
-extern __attribute__((swiftcall)) size_t swift_task_currentPriority(void *task);
 extern __attribute__((swiftcall)) size_t swift_task_getCurrentThreadPriority(void);
 
 typedef struct DeinitJob {
@@ -78,8 +77,7 @@ void swift_task_deinitOnExecutor(void *object, DeinitWork work, ExecutorRef exec
         work(object);
         return;
     }
-    void *task = swift_task_getCurrent();
-    size_t priority = task ? swift_task_currentPriority(task) : swift_task_getCurrentThreadPriority();
+    size_t priority = swift_task_getCurrentThreadPriority();
     DeinitJob *job = calloc(1, sizeof(*job));          // 16-byte aligned, as Job requires
     if (!job) abort();
     job->metadata = &kJobMetadata.kind;

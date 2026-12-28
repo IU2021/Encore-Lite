@@ -22,7 +22,20 @@ public struct MeshGradient: ShapeStyle, Equatable, @unchecked Sendable {
     public var colors: EncoreSwiftUIMissing::MeshGradient.Colors
     public var background: Color
     public var smoothsColors: Bool
+#if !ENCORE_IOS15
     public var colorSpace: Gradient.ColorSpace
+#endif
+#if ENCORE_IOS15
+    public init(width: Int, height: Int, locations: EncoreSwiftUIMissing::MeshGradient.Locations, colors: EncoreSwiftUIMissing::MeshGradient.Colors, background: Color = .clear, smoothsColors: Bool = true,
+                colorSpace: borrowing Gradient.ColorSpace) {
+        self.width = width
+        self.height = height
+        self.locations = locations
+        self.colors = colors
+        self.background = background
+        self.smoothsColors = smoothsColors
+    }
+#else
     public init(width: Int, height: Int, locations: EncoreSwiftUIMissing::MeshGradient.Locations, colors: EncoreSwiftUIMissing::MeshGradient.Colors, background: Color = .clear, smoothsColors: Bool = true,
                 colorSpace: Gradient.ColorSpace = .device) {
         self.width = width
@@ -33,6 +46,7 @@ public struct MeshGradient: ShapeStyle, Equatable, @unchecked Sendable {
         self.smoothsColors = smoothsColors
         self.colorSpace = colorSpace
     }
+#endif
     public static func == (a: Self, b: Self) -> Bool {
         a.width == b.width && a.height == b.height && a.locations == b.locations && a.colors == b.colors && a.background == b.background && a.smoothsColors == b.smoothsColors
     }

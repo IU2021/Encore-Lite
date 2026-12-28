@@ -113,7 +113,7 @@ extension PersistentModel {
         persistentBackingData.setTransformableValue(forKey: forKey, to: newValue)
     }
 
-    var ownRecord: Record? { (persistentBackingData as? AnyBacking)?.record }
+    var ownRecord: Record? { _encoreRecord(persistentBackingData) }
 
     public var modelContext: ModelContext? { ownRecord?.context }
     public var persistentModelID: PersistentIdentifier {
@@ -124,6 +124,10 @@ extension PersistentModel {
     public var id: PersistentIdentifier { persistentModelID }
     public var hasChanges: Bool { ownRecord?.object.map { $0.isInserted || $0.hasPersistentChangedValues } ?? false }
     public var isDeleted: Bool { ownRecord.map { $0.deleted || $0.object?.isDeleted == true } ?? false }
+}
+
+private func _encoreRecord<B: BackingData>(_ backing: B) -> Record? {
+    (backing as? AnyBacking)?.record
 }
 
 func record(of model: any PersistentModel) -> Record? {

@@ -100,6 +100,28 @@ private struct ScrollTransition<Effect: VisualEffect>: ViewModifier {
                 shown.opacity = opacity
             } else { shown = other }
         }
+#if ENCORE_IOS15
+        return content.modifier(EffectOutput(p: shown)).modifier(EncoreGeometryChange(transform: { [top, bottom, axis] proxy in
+            _ = turn
+            let place = proxy.frame(in: .global)
+            return MainActor.assumeIsolatedAnyway {
+                guard let scroll = ScrollSpace.scroll(around: place, axis: axis) else { return ScrollShares() }
+                let space = ScrollSpace.container(scroll)
+                let across = axis.map { $0 == .horizontal } ?? (scroll.contentSize.width > scroll.bounds.width + 0.5 && scroll.contentSize.height <= scroll.bounds.height + 0.5)
+                var offset = across ? place.midX - space.midX : place.midY - space.midY
+                if across, right { offset = -offset }
+                let size = across ? place.width : place.height, length = across ? space.width : space.height
+                guard size > 0, length > 0 else { return ScrollShares() }
+                return ScrollShares(top: top.share(-offset, size, length), bottom: bottom.share(offset, size, length))
+            }
+        }, action: { new in
+            let old = shares.wrappedValue
+            let animation = new.top != old.top ? top.animates : new.bottom != old.bottom ? bottom.animates : nil
+            if let animation, again.wrappedValue > 0 { withAnimation(animation) { shares.wrappedValue = new } } else { shares.wrappedValue = new }
+        }))
+        // The scroll view may not have been there when the place was first asked for.
+        .onAppear { DispatchQueue.main.async { again.wrappedValue += 1 } }
+#else
         return content.modifier(EffectOutput(p: shown)).onGeometryChange(for: ScrollShares.self) { [top, bottom, axis] proxy in
             _ = turn
             let place = proxy.frame(in: .global)
@@ -120,6 +142,7 @@ private struct ScrollTransition<Effect: VisualEffect>: ViewModifier {
         }
         // The scroll view may not have been there when the place was first asked for.
         .onAppear { DispatchQueue.main.async { again.wrappedValue += 1 } }
+#endif
     }
 }
 

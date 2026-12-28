@@ -43,6 +43,21 @@ def patch(text):
     text = text.replace('regex._literalPattern', 'Optional(String(describing: regex))')
     text = text.replace('keyPath.debugDescription', 'String(describing: keyPath)')
     text = text.replace('self.debugDescription.split', 'String(describing: self).split')
+    text = text.replace('return a.contains(b)', 'return a.contains { $0 == b }')
+    text = text.replace(
+        '            try base.evaluate(bindings).contains(try other.evaluate(bindings))',
+        '            let baseValue = try base.evaluate(bindings)\n'
+        '            let otherValue = try other.evaluate(bindings)\n'
+        '            let elements = Array(baseValue), target = Array(otherValue)\n'
+        '            if target.isEmpty { return true }\n'
+        '            if target.count > elements.count { return false }\n'
+        '            for start in 0...(elements.count - target.count)\n'
+        '            where elements[start..<(start + target.count)].elementsEqual(target) { return true }\n'
+        '            return false')
+    text = text.replace('.replacing("\\\"", with: "\\\\\\\"")', '.replacingOccurrences(of: "\\\"", with: "\\\\\\\"")')
+    text = text.replace('.replacing("\\n", with: ", ")', '.replacingOccurrences(of: "\\n", with: ", ")')
+    text = text.replace('.replacing("\\n", with: "\\n    ")', '.replacingOccurrences(of: "\\n", with: "\\n    ")')
+    text = re.sub(r'#if compiler\(>=5\.11\)\n@available\([^\n]*\)\nextension PredicateExpressions\.StringContainsRegex : DebugStringConvertiblePredicateExpression.*?\n#endif\n', '', text, count=1, flags=re.S)
     text = text.replace('@available(macOS 15, iOS 18, tvOS 18, watchOS 11, *)\nprivate func createDescription',
                         '@available(macOS 14.4, iOS 17.4, tvOS 17.4, watchOS 10.4, *)\nprivate func createDescription')
     text = re.sub(r'^\s*internal import (Synchronization|_ForSwiftFoundation|ReflectionInternal|OrderedCollections|'
@@ -51,10 +66,18 @@ def patch(text):
                   'internal', text)
     text = text.replace('private static let nextID = Atomic<UInt>(0)', 'private static let nextID = _EncoreAtomicCounter()')
     text = text.replace('Self.nextID.wrappingAdd(1, ordering: .relaxed).oldValue', 'Self.nextID.next()')
+    # Interpolating a parameterized existential needs extended existential metadata, which iOS 15's runtime lacks.
+    text = text.replace(
+        '        return "\\(_typeName(Self.self))(variable: (\\(variableDesc.joined(separator: ", "))), expression: \\(expression))"',
+        '#if ENCORE_IOS15\n'
+        '        return "\\(_typeName(Self.self))(variable: (\\(variableDesc.joined(separator: ", "))))"\n'
+        '#else\n'
+        '        return "\\(_typeName(Self.self))(variable: (\\(variableDesc.joined(separator: ", "))), expression: \\(expression))"\n'
+        '#endif')
     return text
 
 
-def generate(src, out):
+def generate(src, out, ios15=False):
     src, out = Path(src), Path(out)
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob('*.swift'):
@@ -62,7 +85,8 @@ def generate(src, out):
     codable = (src / ESSENTIALS / 'CodableUtilities.swift').read_text()
     marker = codable.index('// Non-RawRepresentable Codable enum cases')
     (out / 'upstream_CodingKeys.swift').write_text(patch(codable[marker:]))
-    for rel in [ESSENTIALS + '/' + f for f in PREDICATE_FILES + PROGRESS_FILES] + INTERNATIONALIZATION_FILES:
+    predicate = PREDICATE_FILES if not ios15 else [f for f in PREDICATE_FILES if not f.endswith('Regex.swift')]
+    for rel in [ESSENTIALS + '/' + f for f in predicate + PROGRESS_FILES] + INTERNATIONALIZATION_FILES:
         text = (src / rel).read_text()
         name = 'upstream_' + rel.split('/', 2)[2].replace('/', '_')
         (out / name).write_text(patch(text))

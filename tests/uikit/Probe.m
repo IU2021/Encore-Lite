@@ -3,6 +3,33 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <dlfcn.h>
+#import <CommonCrypto/CommonDigest.h>
+#import <mach-o/dyld.h>
+
+static NSString *sha256OfFile(NSString *path) {
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data) return @"missing";
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
+    NSMutableString *out = [NSMutableString string];
+    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) [out appendFormat:@"%02x", digest[i]];
+    return out;
+}
+
+static NSArray<NSString *> *encoreImages(void) {
+    NSMutableArray<NSString *> *images = [NSMutableArray array];
+    NSString *own = NSBundle.mainBundle.executablePath.stringByStandardizingPath;
+    uint32_t count = _dyld_image_count();
+    for (uint32_t i = 0; i < count; i++) {
+        const char *name = _dyld_get_image_name(i);
+        if (!name) continue;
+        NSString *path = @(name), *leaf = path.lastPathComponent;
+        if ([path.stringByStandardizingPath isEqual:own]) continue;
+        if ([leaf containsString:@"EncoreApps16"] || [leaf hasPrefix:@"EncoreUIKit"] || [path containsString:@"/encore-lite/"])
+            [images addObject:path];
+    }
+    return images;
+}
 
 static NSString *provider(Class cls, NSString *name) {
     Method method = class_getInstanceMethod(cls, NSSelectorFromString(name));
@@ -26,6 +53,7 @@ static NSDictionary *providers(void) {
         @"+NSAttributedString":@"attributedStringWithAttachment:attributes:",
         @"NSAttributedString":@"prefersRTFDInRange:",
         @"+UIView":@"animateWithSpringDuration:bounce:initialSpringVelocity:delay:options:animations:completion:",
+        @"UIViewController":@"setNeedsUpdateOfSupportedInterfaceOrientations",
         @"UIControl":@"performPrimaryAction",
         @"UISpringTimingParameters":@"initWithDuration:bounce: initWithDuration:bounce:initialVelocity:",
         @"+UIFeedbackGenerator":@"feedbackGeneratorForView:",
@@ -60,6 +88,7 @@ static NSDictionary *providers(void) {
 
 static NSDictionary *exerciseControls(void) {
     NSMutableDictionary *checks = [NSMutableDictionary dictionary];
+    [[UIViewController new] setNeedsUpdateOfSupportedInterfaceOrientations];
     UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
     scroll.contentSize = CGSizeMake(100, 500);
     scroll.contentOffset = CGPointMake(0, 125);
@@ -121,11 +150,23 @@ static NSDictionary *exerciseControls(void) {
 
 @interface EncoreProbe : UIResponder <UIApplicationDelegate>
 @property(nonatomic, strong) UIWindow *window;
+@property(nonatomic, copy) NSString *reportText;
 @end
 @implementation EncoreProbe
+- (void)shareReport {
+    UIViewController *root = self.window.rootViewController;
+    while (root.presentedViewController) root = root.presentedViewController;
+    if (!root) return;
+    UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[self.reportText ?: @"EncoreProbe15: no report"] applicationActivities:nil];
+    if (share.popoverPresentationController) {
+        share.popoverPresentationController.sourceView = root.view;
+        share.popoverPresentationController.sourceRect = CGRectMake(root.view.bounds.size.width / 2, root.view.bounds.size.height / 2, 1, 1);
+    }
+    [root presentViewController:share animated:YES completion:nil];
+}
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     NSDictionary *methods = providers();
-    BOOL positive = PROBE_MINIMUM >= 17;
+    BOOL positive = PROBE_MINIMUM >= 16 && PROBE_MINIMUM <= 18;
     BOOL ok = [methods.allValues containsObject:@"EncoreUIKit16.dylib"] == positive &&
         ![provider(UIView.class, @"setNeedsLayout") isEqual:@"EncoreUIKit16.dylib"];
     NSDictionary *checks = @{};
@@ -136,10 +177,30 @@ static NSDictionary *exerciseControls(void) {
             for (NSNumber *passed in checks.allValues) ok &= passed.boolValue;
         }
     }
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSString *installationID = [defaults stringForKey:@"installationID"];
+    if (!installationID.length) {
+        installationID = NSUUID.UUID.UUIDString;
+        [defaults setObject:installationID forKey:@"installationID"];
+    }
+    NSBundle *bundle = NSBundle.mainBundle;
+    NSString *executableHash = sha256OfFile(bundle.executablePath);
+    NSArray<NSString *> *images = encoreImages();
     NSDictionary *result = @{@"ok": @(ok), @"target": @(PROBE_MINIMUM), @"checks": checks, @"methods": methods,
-                             @"pid": @(NSProcessInfo.processInfo.processIdentifier), @"os": UIDevice.currentDevice.systemVersion};
+                             @"pid": @(NSProcessInfo.processInfo.processIdentifier), @"os": UIDevice.currentDevice.systemVersion,
+                             @"bundle": bundle.bundleIdentifier ?: @"", @"shortVersion": bundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"",
+                             @"build": bundle.infoDictionary[@"CFBundleVersion"] ?: @"", @"executableHash": executableHash,
+                             @"installationID": installationID, @"encoreImages": images};
     NSURL *documents = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     [result writeToURL:[documents URLByAppendingPathComponent:@"EncoreResult.plist"] atomically:YES];
+    NSMutableString *report = [NSMutableString stringWithFormat:@"EncoreProbe%d\n%@\n\n", PROBE_MINIMUM, ok ? @"PASS" : @"FAIL"];
+    [report appendFormat:@"iOS %@  pid %d\nbundle: %@ v%@ (%@)\ninstallation: %@\nexecutable: %@\nencore images: %lu\nmethods: %lu (Encore: %lu)\n",
+        UIDevice.currentDevice.systemVersion, (int)NSProcessInfo.processInfo.processIdentifier, result[@"bundle"],
+        result[@"shortVersion"], result[@"build"], installationID, executableHash, (unsigned long)images.count,
+        (unsigned long)methods.count, (unsigned long)[methods.allValues filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF == 'EncoreUIKit16.dylib'"]].count];
+    if (images.count) [report appendFormat:@"images: %@\n", [images componentsJoinedByString:@", "]];
+    [report appendString:@"\nShare this report to send the results.\n"];
+    self.reportText = report;
     // Exercise the same pre-scene app lifecycle on all deployment targets.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
@@ -150,10 +211,22 @@ static NSDictionary *exerciseControls(void) {
     label.textAlignment = NSTextAlignmentCenter;
     label.textColor = UIColor.whiteColor;
     label.backgroundColor = ok ? UIColor.systemGreenColor : UIColor.systemRedColor;
-    label.text = [NSString stringWithFormat:@"UIKit %d  %@", PROBE_MINIMUM, ok ? @"PASS" : @"FAIL"];
+    if (PROBE_MINIMUM == 15) {
+        label.numberOfLines = 0;
+        label.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular];
+        label.text = [NSString stringWithFormat:@"UIKit 15  %@\n\n%@\n%@\nencore images: %lu\n\n(report shared automatically)",
+            ok ? @"PASS" : @"FAIL", [executableHash substringToIndex:16], installationID, (unsigned long)images.count];
+    } else {
+        label.text = [NSString stringWithFormat:@"UIKit %d  %@", PROBE_MINIMUM, ok ? @"PASS" : @"FAIL"];
+    }
     controller.view = label;
     self.window.rootViewController = controller;
     [self.window makeKeyAndVisible];
+    if (PROBE_MINIMUM == 15) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [self shareReport];
+        });
+    }
     return YES;
 }
 @end

@@ -1,3 +1,4 @@
+import EncoreDTS
 // Small iOS 17 and 18 types: styles, gestures, options and environment values.
 import SwiftUI
 import UIKit
@@ -93,7 +94,11 @@ public struct AutomaticTextEditorStyle: EncoreSwiftUIMissing::TextEditorStyle {
 extension View {
     // A plain editor is one without the editor's own background.
     public func textEditorStyle<S: EncoreSwiftUIMissing::TextEditorStyle>(_ style: S) -> some View {
+#if ENCORE_IOS15
+        self
+#else
         scrollContentBackground(style is EncoreSwiftUIMissing::PlainTextEditorStyle ? .hidden : .automatic)
+#endif
     }
 }
 
@@ -214,7 +219,11 @@ extension View {
     public func focusable(_ isFocusable: Bool = true, interactions: EncoreSwiftUIMissing::FocusInteractions) -> some View { self }
     public func onContinuousHover(coordinateSpace: some CoordinateSpaceProtocol = .local,
                                   perform action: @escaping (HoverPhase) -> Void) -> some View {
+#if ENCORE_IOS15
+        self
+#else
         onContinuousHover(coordinateSpace: coordinateSpace.coordinateSpace as CoordinateSpace, perform: action)
+#endif
     }
 
     public func fileExporter<D: FileDocument>(isPresented: Binding<Bool>, document: D?, contentTypes: [UTType] = [], defaultFilename: String? = nil,
@@ -271,7 +280,7 @@ extension SwiftUI.Section {
 extension ButtonBorderShape {
     nonisolated public func path(in rect: CGRect) -> Path {
         let kind = String(describing: self)
-        if kind.contains("capsule") || kind.contains("circle") { return Capsule().path(in: rect) }
+        if kind.range(of: "capsule") != nil || kind.range(of: "circle") != nil { return Capsule().path(in: rect) }
         return RoundedRectangle(cornerRadius: min(8, rect.height / 2), style: .continuous).path(in: rect)
     }
 }
@@ -280,8 +289,8 @@ extension Shape where Self == ButtonBorderShape { public static var buttonBorder
 
 @available(iOS 17.0, *)
 extension Label where Title == Text, Icon == Image {
-    public init(_ titleKey: LocalizedStringKey, image resource: ImageResource) { self.init { Text(titleKey) } icon: { Image(name(of: resource), bundle: bundle(of: resource)) } }
-    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image resource: ImageResource) { self.init { Text(title) } icon: { Image(name(of: resource), bundle: bundle(of: resource)) } }
+    public init(_ titleKey: LocalizedStringKey, image resource: EncoreDTS.ImageResource) { self.init { Text(titleKey) } icon: { Image(name(of: resource), bundle: bundle(of: resource)) } }
+    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, image resource: EncoreDTS.ImageResource) { self.init { Text(title) } icon: { Image(name(of: resource), bundle: bundle(of: resource)) } }
 }
-private func name(of resource: ImageResource) -> String { resource.name }
-private func bundle(of resource: ImageResource) -> Bundle { resource.bundle }
+private func name(of resource: EncoreDTS.ImageResource) -> String { resource.name }
+private func bundle(of resource: EncoreDTS.ImageResource) -> Bundle { resource.bundle }

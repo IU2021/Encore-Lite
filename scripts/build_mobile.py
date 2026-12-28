@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Build the app-neutral variant without private glyph assets or dummy symbol exports."""
+"""Build the app-neutral variant without private glyph assets or dummy symbol exports.
+
+  build_mobile.py            iOS 16 library -> build/mobile/EncoreApps16.dylib
+  build_mobile.py --ios15    iOS 15.4.1 (19E258) library -> build/ios15/19E258/compat/EncoreApps16.dylib
+"""
 from pathlib import Path
 from hashlib import sha256
 import subprocess
@@ -7,15 +11,26 @@ import tempfile
 import sys
 import build_local_compat as base
 
-OUT = base.ROOT / 'build/mobile'
+args = [a for a in sys.argv[1:] if a != '--ios15']
+ios15 = '--ios15' in sys.argv[1:]
+missing_inputs = base.missing_mobile_inputs()
+if missing_inputs:
+    raise SystemExit(f'Missing {len(missing_inputs)} local mobile build inputs\n' +
+                     '\n'.join(str(path) for path in missing_inputs))
+if args == ['--check-inputs']:
+    print('Local mobile baseline present')
+    sys.exit(0)
+
+OUT = base.ROOT / ('build/ios15/19E258/compat' if ios15 else 'build/mobile')
 OUT.mkdir(parents=True, exist_ok=True)
 with tempfile.TemporaryDirectory(dir=OUT) as tmp:
-    lib = base.compile_all(Path(tmp), mobile=True, diagnostics=[Path(d).resolve() for d in sys.argv[1:]])
+    lib = base.compile_all(Path(tmp), mobile=True, diagnostics=[Path(d).resolve() for d in args], ios15=ios15)
     exports = set(subprocess.check_output(['nm', '-gjU', lib], text=True).splitlines())
-    required = {line.split()[0] for folder in ('intents', 'mobile', 'widgets')
+    folders = ('mobile',) if ios15 else ('intents', 'mobile', 'widgets')
+    required = {line.split()[0] for folder in folders
                 for line in (base.SHIMS / folder / 'aliases.txt').read_text().splitlines() if line.strip()}
     required.update((base.SHIMS / 'mobile/ui-imports.txt').read_text().split())
-    if len(sys.argv) == 1:
+    if not args:
         # RepresentableTracking.swift goes by this name; the diagnostics look for the view inside it.
         data = lib.read_bytes().replace(b'ChatGPTMessageInput.MessageInputUITextViewRepresentable', b'')
         for marker in (b'EncoreApps unsupported', b'EncoreApps callback', b'EncoreViewTrace', b'LoginScaffold',
@@ -23,8 +38,9 @@ with tempfile.TemporaryDirectory(dir=OUT) as tmp:
                        b'ELWindow ', b'ELScene ', b'ELAsset ', b'encoreNoteTrace'):
             if marker in data:
                 raise ValueError(f'Diagnostic code in release build: {marker!r}')
-    required.update({'_$ss20__StaticArrayStorageCN', '_swift_getTypeByMangledNameInContext2',
-                     '_$s10AppIntents18LiveActivityIntentMp', '_$s10AppIntents18LiveActivityIntentPAA06SystemE0Tb'})
+    required.update({'_$ss20__StaticArrayStorageCN', '_swift_getTypeByMangledNameInContext2'})
+    if not ios15:
+        required.update({'_$s10AppIntents18LiveActivityIntentMp', '_$s10AppIntents18LiveActivityIntentPAA06SystemE0Tb'})
     missing = required - exports
     if missing:
         raise ValueError(sorted(missing))

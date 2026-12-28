@@ -97,7 +97,7 @@ private func track(_ table: WitnessTable, controller: Bool, fitted: Bool = false
 }
 
 @MainActor private func resize(_ view: UIView?) {
-    guard let host = view?.superview, NSStringFromClass(type(of: host)).contains("PlatformViewHost") else { return }
+    guard let host = view?.superview, NSStringFromClass(type(of: host)).range(of: "PlatformViewHost") != nil else { return }
     host.invalidateIntrinsicContentSize()
 }
 

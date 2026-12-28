@@ -45,13 +45,15 @@ BORROWED = [
 ]
 
 
-def compile_objects(work, modern=False):
+def compile_objects(work, modern=False, ios15=False):
     work = Path(work) / 'missing'
     work.mkdir(exist_ok=True)
     sdk = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
     ios = sdk + '/System/iOSSupport'
     swift = ['xcrun', 'swiftc', '-sdk', sdk, '-O', '-whole-module-optimization', '-enable-library-evolution',
              '-parse-as-library', '-target-cpu', 'apple-a9', '-Xfrontend', '-disable-autolink-framework', '-Xfrontend', 'ActivityKit']
+    if ios15:
+        swift += ['-D', 'ENCORE_IOS15']
     cat = ['-target', 'arm64-apple-ios16.0-macabi', '-F', ios + '/System/Library/Frameworks', '-I', ios + '/usr/include',
            '-Xfrontend', '-disable-autolink-framework', '-Xfrontend', 'AppKit']
     desk = ['-target', 'arm64-apple-macosx13.0']
@@ -111,7 +113,8 @@ def compile_objects(work, modern=False):
                 found = re.match(r'protocol conformance descriptor for (?:<\w+ .*?> )?EncoreBorrowed\.(\w+)(?:<\w+>)? : \w+\.(\w+) in ', line)
                 if found:
                     records[found.groups()] = label
-            for stand_in, protocol, kind, conforms in BORROWED:
+            active = [e for e in BORROWED if e[0] not in ('EncoreRenderer', 'EncoreKeyboardMode')] if ios15 else BORROWED
+            for stand_in, protocol, kind, conforms in active:
                 ours, real = records[stand_in, protocol], '_$s' + kind + conforms + 'Mc'
                 pointer = pointers.setdefault('_$s' + re.sub(r'([CV])yx$', r'\1', kind) + 'Mn', 'l_borrowed_%d' % len(pointers))
                 before, record = text.split('\n%s:\n' % ours)
@@ -132,6 +135,8 @@ def compile_objects(work, modern=False):
     checks_off = ['-Xfrontend', '-disable-availability-checking']
 
     # ---- runtime ------------------------------------------------------------------------------------------------
+    if ios15:
+        c('../older15/runtime/ObjCRetainThunks.s', clang + desk, False, name='objc-retain-thunks.o')
     for source, mod, abi in (('CodableInt128', 'EncoreCodable128', 'Swift'), ('ExecutorDefaults', 'EncoreExecutors', 'Swift'),
                              ('StdlibInternals', 'EncoreStdlibInternals', None), ('CurrencyNotation', 'EncoreCurrency', None)):
         sw(mod, ['runtime/%s.swift' % source], source + '.o', abi, extra=noauto + checks_off)
@@ -232,19 +237,63 @@ def compile_objects(work, modern=False):
             sw(mod, ['swiftui/ported/%s.swift' % source], source + '.o', abi)
     else:
         # The generated names of an app's pictures: a type whose name the SDK keeps to itself.
-        module('DeveloperToolsSupport', ROOT / 'shims/resources/dts.swift', 'DeveloperToolsSupport')
-        sw('EncoreSwiftUIMissing', ['swiftui/%s.swift' % n for n in ('Keyframes', 'Animators', 'Scrolling', 'Shaders', 'ShaderEffects', 'Styles',
-                                    'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Unavailable', 'Mesh', 'Rest', 'Conformances', 'Paths', 'SmallValues', 'Transactions', 'TimeText', 'MoreValues', 'MoreAPI', 'Later', 'AnimatorModifiers',
-                                    'GestureRepresentable')], 'swiftui.o', 'SwiftUI')
-        sw('EncoreIntentControls', ['swiftui/IntentControls.swift'], 'intent-controls.o', '_AppIntents_SwiftUI')
+        module('EncoreDTS', ROOT / 'shims/resources/dts.swift', 'DeveloperToolsSupport')
+        swiftui_sources = ['Keyframes', 'Animators', 'Scrolling', 'Shaders', 'ShaderEffects', 'Styles',
+                           'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Unavailable', 'Mesh', 'Rest', 'Conformances', 'Paths', 'SmallValues', 'Transactions', 'TimeText', 'MoreValues', 'MoreAPI', 'Later', 'AnimatorModifiers',
+                           'GestureRepresentable']
+        if ios15:
+            swiftui_sources += ['Ios16', 'Ios15ToolbarBridge']
+        sw('EncoreSwiftUIMissing', ['swiftui/%s.swift' % n for n in swiftui_sources], 'swiftui.o', 'SwiftUI')
+        if ios15:
+            # _ConditionalContent's iOS 16 ToolbarContent conformance is absent on iOS 15. Compile a stand-in with the
+            # same frozen layout, rename its conformance descriptor to SwiftUI's name (with a pointer to SwiftUI's
+            # generic type descriptor), and keep the rest of the stand-in under this module's own symbols.
+            def conditional_conformance():
+                asm = 'ios16-conditional.s'
+                run(swift + cat + ['-module-name', 'EncoreIos16Toolbar', '-emit-assembly',
+                                   SRC / 'swiftui/Ios15ToolbarBridge.swift', SRC / 'swiftui/Ios16Conditional.swift', '-o', asm])
+                text = (work / asm).read_text()
+                labels = re.findall(r'^(_\$s\w+Mc):$', text, re.M)
+                demangled = subprocess.run(['xcrun', 'swift-demangle'], input='\n'.join(labels),
+                                           capture_output=True, text=True, check=True).stdout
+                ours = None
+                for label, line in zip(labels, demangled.splitlines()):
+                    if ('protocol conformance descriptor' in line and 'EncoreToolbarConditional' in line
+                            and 'SwiftUI.ToolbarContent' in line):
+                        ours = label
+                        break
+                assert ours, 'missing _ConditionalContent ToolbarContent conformance'
+                real = '_$s7SwiftUI19_ConditionalContentVyxq_GAA07ToolbarD0A2aERzAaER_rlMc'
+                before, record = text.split('\n%s:\n' % ours)
+                protocol_line, type_line, table, flags, rest = record.split('\n', 4)
+                assert type_line.startswith('\t.long\t') and flags.startswith('\t.long\t'), (type_line, flags)
+                pointer = 'l_encore_conditional_type'
+                type_line = '\t.long\t%s-%s-4' % (pointer, ours)
+                flags = '\t.long\t%d' % ((int(flags.split()[1]) & ~0x38) | (1 << 3))
+                text = '\n'.join((before, ours + ':', protocol_line, type_line, table, flags, rest))
+                text = re.sub(re.escape(ours) + r'(?![\w$])', lambda _: real, text)
+                text += ('\n\t.section\t__DATA,__const\n\t.p2align\t3\n%s:\n\t.quad\t_$s7SwiftUI19_ConditionalContentVMn\n'
+                         % pointer)
+                (work / asm).write_text(text)
+                run(['clang', '-target', 'arm64-apple-ios16.0-macabi', '-c', asm, '-o', 'ios16-conditional.o'])
+                target_platform(work / 'ios16-conditional.o')
+            objects.append(work / 'ios16-conditional.o')
+            pending.append(compilers.submit(conditional_conformance))
+        if not ios15:
+            sw('EncoreIntentControls', ['swiftui/IntentControls.swift'], 'intent-controls.o', '_AppIntents_SwiftUI')
         sw('EncoreWidgetKitMissing', ['swiftui/Controls.swift'], 'widgetkit.o', 'WidgetKit')
         sw('EncoreMapKitMissing', ['swiftui/MapKitContent.swift'], 'mapkit.o', '_MapKit_SwiftUI', extra=checks_off)
         overlay_off = ['-Xfrontend', '-disable-cross-import-overlays']
-        sw('EncoreStoreUI', ['swiftui/StoreKitSubscriptions.swift', *('storeui/%s.swift' % n for n in ('Tasks', 'Products', 'Subscriptions', 'StoreContent'))],
-           'storekit.o', '_StoreKit_SwiftUI', extra=checks_off + overlay_off)
-        for name, abi in (('Dispatch', 'Dispatch'), ('CoreML', 'CoreML'), ('VisionKit', 'VisionKit'), ('CoreTransferable', 'CoreTransferable'), ('Codable', 'Swift'),
-                          ('WebKitProxies', 'WebKit'), ('Accessibility', 'Accessibility'), ('PassKitLater', 'PassKit'), ('ToolPicker', 'PencilKit'),
-                          ('FileTypes', 'UniformTypeIdentifiers'), ('ShazamKit', 'ShazamKit'), ('Contacts', 'Contacts'), ('HealthAccess', 'HealthKitUI')):
+        storeui_sources = ['swiftui/StoreKitSubscriptions.swift', *('storeui/%s.swift' % n for n in ('Tasks', 'Products', 'Subscriptions', 'StoreContent'))]
+        if ios15:
+            storeui_sources.append('storeui/RequestReview.swift')
+        sw('EncoreStoreUI', storeui_sources, 'storekit.o', '_StoreKit_SwiftUI', extra=checks_off + overlay_off)
+        names = [('Dispatch', 'Dispatch'), ('CoreML', 'CoreML'), ('VisionKit', 'VisionKit'), ('CoreTransferable', 'CoreTransferable'), ('Codable', 'Swift'),
+                 ('WebKitProxies', 'WebKit'), ('Accessibility', 'Accessibility'), ('PassKitLater', 'PassKit'), ('ToolPicker', 'PencilKit'),
+                 ('FileTypes', 'UniformTypeIdentifiers'), ('ShazamKit', 'ShazamKit'), ('Contacts', 'Contacts'), ('HealthAccess', 'HealthKitUI')]
+        if ios15:
+            names = [e for e in names if e[0] not in ('CoreTransferable', 'HealthAccess')]
+        for name, abi in names:
             sw('Encore' + name, ['small/%s.swift' % name], 'small-%s.o' % name, abi, extra=checks_off + noauto + overlay_off)
         sw('EncoreDirections', ['small/Directions.swift'], 'small-Directions.o', 'SwiftUI', desk)
         c('small/ToolPicker.m')
@@ -257,7 +306,8 @@ def compile_objects(work, modern=False):
         c('runtime/SmallEntries.s', clang + desk, False)
         c('runtime/TaskEntries.c', cdesk, False)
         sw('EncoreAsyncNext', ['runtime/AsyncNext.swift'], 'AsyncNext.o', None, desk, extra=checks_off)
-        sw('EncoreConcurrencyMore', ['runtime/ConcurrencyMore.swift', 'runtime/JobPriority.swift'], 'ConcurrencyMore.o', 'Swift', desk,
+        concurrency_sources = ['runtime/ConcurrencyMore.swift'] + ([] if ios15 else ['runtime/JobPriority.swift'])
+        sw('EncoreConcurrencyMore', concurrency_sources, 'ConcurrencyMore.o', 'Swift', desk,
            extra=checks_off + ['-Xfrontend', '-enable-builtin-module'])
         def numbers():
             sources = [SRC / 'runtime/Int128' / n for n in ('Int128.swift', 'UInt128.swift', 'Support.swift')]
@@ -266,17 +316,37 @@ def compile_objects(work, modern=False):
                 '-Xfrontend', '-module-abi-name', '-Xfrontend', 'Swift', '-emit-object', *sources, '-o', 'Int128.o'])
         objects.append(work / 'Int128.o')
         pending.append(compilers.submit(numbers))
+        if ios15:
+            def duration():
+                run(['-Onone' if a == '-O' else a for a in swift] + desk + checks_off
+                    + ['-suppress-warnings', '-module-name', 'EncoreDuration',
+                       '-Xfrontend', '-module-abi-name', '-Xfrontend', 'Swift',
+                       '-emit-object', ROOT / 'shims/older15/runtime/Duration16.swift', '-o', 'Duration.o'])
+            objects.append(work / 'Duration.o')
+            pending.append(compilers.submit(duration))
         sw('EncoreStoreKitMore', ['storeui/StoreKitMore.swift'], 'storekit-more.o', 'StoreKit', extra=checks_off + overlay_off)
         c('swiftui/Symbols.s', clang + desk, False, name='swiftui-symbols.o')
         c('swiftui/Styles.s', clang + desk, False, name='swiftui-styles.o')
         c('swiftui/WitnessTables.c')
-        c('swiftui/Popover.c')
-        c('swiftui/Popover.s', clang + desk, False, name='popover-types.o')
+        if not ios15:
+            c('swiftui/Popover.c')
+            c('swiftui/Popover.s', clang + desk, False, name='popover-types.o')
+        else:
+            # Clients call the owned (unqualified) MeshGradient initializer; the iOS 15 shim borrows colorSpace.
+            (work / 'swiftui-mesh-alias.s').write_text(
+                '.globl _$s7SwiftUI12MeshGradientV5width6height9locations6colors10background13smoothsColors10colorSpaceACSi_SiAC9LocationsOAC0K0OAA5ColorVSbAA0D0V0oM0VtcfC\n'
+                '.set _$s7SwiftUI12MeshGradientV5width6height9locations6colors10background13smoothsColors10colorSpaceACSi_SiAC9LocationsOAC0K0OAA5ColorVSbAA0D0V0oM0VtcfC, _$s7SwiftUI12MeshGradientV5width6height9locations6colors10background13smoothsColors10colorSpaceACSi_SiAC9LocationsOAC0K0OAA5ColorVSbAA0D0V0oM0VhtcfC\n')
+            run(clang + desk + ['-c', 'swiftui-mesh-alias.s', '-o', 'swiftui-mesh-alias.o'])
+            objects.append(work / 'swiftui-mesh-alias.o')
         sw('Symbols', ['frameworks/Symbols.swift'], 'Symbols.o', extra=noauto)
         c('swiftui/UIKitGaps.m')
+        alias_lines = (SRC / 'swiftui/aliases.txt').read_text().splitlines()
+        if ios15:
+            alias_lines += (SRC / 'swiftui/aliases15.txt').read_text().splitlines()
         (work / 'swiftui-aliases.s').write_text(''.join(
             '.globl %s\n.set %s, %s\n' % (t, t, s) for t, s in
-            (line.split() for line in (SRC / 'swiftui/aliases.txt').read_text().splitlines() if line.strip())))
+            (line.split() for line in alias_lines
+             if line.strip() and not line.lstrip().startswith('//') and (not ios15 or '6Charts' not in line))))
         run(clang + desk + ['-c', 'swiftui-aliases.s', '-o', 'swiftui-aliases.o'])
         objects.append(work / 'swiftui-aliases.o')
 
@@ -290,7 +360,10 @@ def compile_objects(work, modern=False):
         (work / 'immortal.s').write_text('.globl __swiftImmortalRefCount\n.set __swiftImmortalRefCount, 0xe0000004ffffffff\n')
         run(clang + desk + ['-c', 'immortal.s', '-o', 'immortal-count.o'])
         objects.append(work / 'immortal-count.o')
-        for source, abi in (('WebSignIn', '_AuthenticationServices_SwiftUI'), ('Purchases', 'StoreKit'), ('Foreground', 'AppIntents')):
+        older16_sources = [('WebSignIn', '_AuthenticationServices_SwiftUI'), ('Purchases', 'StoreKit')]
+        if not ios15:
+            older16_sources.append(('Foreground', 'AppIntents'))
+        for source, abi in older16_sources:
             sw('Encore' + source, ['../older16/%s.swift' % source], 'older-%s.o' % source, abi)
         # Modules written like the system's own, whose SDK versions are closed to Catalyst or already have what is added here.
         older = ROOT / 'shims/older16'
@@ -303,7 +376,7 @@ def compile_objects(work, modern=False):
         c('../older16/MusicError.s', clang + desk, False)
 
     # ---- iOS 17 to 18.4: single functions, also part of the package's EncoreGaps (tweak/helpers) -------------------
-    if not modern:
+    if not modern and not ios15:
         sw('EncoreNewer', ['../newer/Functions.swift'], 'newer.o', extra=checks_off + noauto)
         sw('EncoreSyncEngine', ['../newer/SyncEngine.swift'], 'SyncEngine.o', 'CloudKit', extra=checks_off + noauto)
         (work / 'lapack.s').write_text(''.join('.globl "%s"\n"%s" = "%s"\n' % (new, new, old) for new, old in newer_lapack(sdk)))
@@ -321,22 +394,32 @@ def compile_objects(work, modern=False):
     sw('EncoreAuthSeam', ['frameworks/AuthenticationServices.swift'], 'AuthenticationServices.o', 'AuthenticationServices',
        extra=('-import-objc-header', str(SRC / 'frameworks/AuthenticationServices.h')))
     if not modern:
-        for source, abi, flags in (('Charts', 'Charts', cat), ('ChartsScroll', 'Charts', cat), ('ChartsPlots', 'Charts', cat), ('AppShortcuts', 'AppIntents', cat),
-                                   ('CameraCapture', '_AVKit_SwiftUI', cat), ('ExportStates', 'AVFoundation', cat),
-                                   ('PhotosPicker', 'PhotosUI', cat), ('FoundationText', 'Foundation', desk), ('FoundationMore', 'Foundation', desk), ('Recurrence', 'Foundation', desk)):
+        framework_sources = [('Charts', 'Charts', cat), ('ChartsScroll', 'Charts', cat), ('ChartsPlots', 'Charts', cat), ('AppShortcuts', 'AppIntents', cat),
+                             ('CameraCapture', '_AVKit_SwiftUI', cat), ('ExportStates', 'AVFoundation', cat),
+                             ('PhotosPicker', 'PhotosUI', cat), ('FoundationText', 'Foundation', desk), ('FoundationMore', 'Foundation', desk), ('Recurrence', 'Foundation', desk)]
+        if ios15:
+            framework_sources = [e for e in framework_sources if e[0] not in ('Charts', 'ChartsScroll', 'ChartsPlots', 'AppShortcuts')]
+        for source, abi, flags in framework_sources:
             sw('Encore' + source, ['frameworks/%s.swift' % source], source + '.o', abi, flags, extra=checks_off + noauto)
         sw('EncorePhotosPickerStyle', ['frameworks/PhotosPickerStyle.swift'], 'PhotosPickerStyle.o', '_PhotosUI_SwiftUI',
            extra=(*checks_off, *noauto, '-import-objc-header', str(SRC / 'frameworks/PhotosPicker.h')))
-        sw('EncorePhotosPickerSelection', ['frameworks/PhotosPickerSelection.swift'], 'PhotosPickerSelection.o', extra=(*checks_off, *noauto))
+        if not ios15:
+            sw('EncorePhotosPickerSelection', ['frameworks/PhotosPickerSelection.swift'], 'PhotosPickerSelection.o', extra=(*checks_off, *noauto))
         c('frameworks/PhotosPickerCases.s')
-    sw('EncoreAppIntentsAdditions', ['frameworks/AppIntents.swift'], 'AppIntents.o', 'AppIntents')
+    if modern or not ios15:
+        sw('EncoreAppIntentsAdditions', ['frameworks/AppIntents.swift'], 'AppIntents.o', 'AppIntents')
     for source in ('VisionBridge.m', 'RoomPlanView.c', 'AuthenticationServicesCompat.m'):
         c('frameworks/' + source, arc=True)
     c('frameworks/RoomPlan.s', name='RoomPlanAliases.o')
-    c('frameworks/AppIntentsResolvers.s')
+    if modern or not ios15:
+        c('frameworks/AppIntentsResolvers.s')
     if not modern:      # EncoreModern16 links the fuller type-name lookup (swiftrt/proto/lookup.cpp)
-        c('frameworks/AppIntentsLookup.c')
-        for framework in ('MapKit', '_MapKit_SwiftUI', 'Charts', 'AuthenticationServices', 'Accelerate', '_PhotosUI_SwiftUI', 'HealthKit', 'libswiftCoreML.dylib'):
+        if ios15:
+            stub_frameworks = ('MapKit', '_MapKit_SwiftUI', 'AuthenticationServices')
+        else:
+            c('frameworks/AppIntentsLookup.c')
+            stub_frameworks = ('MapKit', '_MapKit_SwiftUI', 'Charts', 'AuthenticationServices', 'Accelerate', '_PhotosUI_SwiftUI', 'HealthKit', 'libswiftCoreML.dylib')
+        for framework in stub_frameworks:
             stub = work / (framework + '.tbd')
             text = (ROOT / 'build/sdk131/ios16_tbds' / (framework + '.tbd')).read_text()
             if not text.startswith('---'):      # an overlay: only a list of names

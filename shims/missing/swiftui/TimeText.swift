@@ -21,12 +21,16 @@ extension TimeDataSource {
 extension Text {
     public init<V, F: Foundation.DiscreteFormatStyle>(_ source: EncoreSwiftUIMissing::TimeDataSource<V>, format: F)
         where V == F.FormatInput, F.FormatOutput == AttributedString {
+#if ENCORE_IOS15
+        self.init(format.format(source.read()))
+#else
         let now = Date()
         if source.read() is Date, let timer = format as? SystemFormatStyle.Timer {
             self.init(timerInterval: timer.interval.lowerBound...timer.interval.upperBound, countsDown: timer.down, showsHours: timer.showsHours)
         } else if source.read() is Date, let watch = format as? SystemFormatStyle.Stopwatch, watch.start < now {
             self.init(timerInterval: watch.start...now.addingTimeInterval(86400 * 30), countsDown: false, showsHours: watch.showsHours)
         } else { self.init(format.format(source.read())) }
+#endif
     }
     @_disfavoredOverload
     public init<V, F: Foundation.DiscreteFormatStyle>(_ source: EncoreSwiftUIMissing::TimeDataSource<V>, format: F)

@@ -53,18 +53,24 @@ extension DragGesture {
   }
 }
 
+#if !ENCORE_IOS15
 extension SpatialTapGesture {
   @_silgen_name("$s7SwiftUI17SpatialTapGestureV5count15coordinateSpaceACSi_xtcAA010CoordinateH8ProtocolRzlufC")
   public init<Space: CoordinateSpaceProtocol>(_encCount: Int, space: Space) {
     self.init(count: _encCount, coordinateSpace: space.coordinateSpace)
   }
 }
+#endif
 
 extension View {
   // The view this returns is a type apps name together with their own coordinate space, so it has to ask for the protocol those conform to.
   @_silgen_name("$s7SwiftUI4ViewPAAE12onTapGesture5count15coordinateSpace7performQrSi_qd__ySo7CGPointVctAA010CoordinateI8ProtocolRd__lF")
   public func _enc_tap<Space: CoordinateSpaceProtocol>(count: Int, space: Space, perform: @escaping (CGPoint) -> Void) -> some View {
+#if ENCORE_IOS15
+    onTapGesture(count: count) { perform(.zero) }
+#else
     onTapGesture(count: count, coordinateSpace: space.coordinateSpace, perform: perform)
+#endif
   }
 }
 

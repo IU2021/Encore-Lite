@@ -83,8 +83,11 @@ def compile_ios(source, dest, version, flags):
         raise ValueError(f'Unexpected dependencies in {dest}: {libraries - SYSTEM}')
 
 
-def sign(path):
-    run('codesign', '-f', '-s', '-', path)
+def sign(path, entitlements=None):
+    args = ['codesign', '-f', '-s', '-']
+    if entitlements is not None:
+        args += ['--entitlements', str(entitlements)]
+    run(*args, path)
     run('codesign', '--verify', '--strict', path)
 
 
@@ -101,7 +104,7 @@ def make_probe(work, version, *, update_build=None):
     app.mkdir(parents=True)
     info = dict(CFBundleExecutable=name, CFBundleIdentifier=bundle_id, CFBundleName=name,
                 CFBundleDisplayName=f'Probe {version}', CFBundlePackageType='APPL',
-                CFBundleInfoDictionaryVersion='6.0', CFBundleVersion='1',
+                CFBundleInfoDictionaryVersion='6.0', CFBundleVersion='2',
                 CFBundleShortVersionString='1.0', CFBundleSupportedPlatforms=['iPhoneOS'],
                 MinimumOSVersion=minimum, LSRequiresIPhoneOS=True, UIDeviceFamily=[1, 2],
                 UIFileSharingEnabled=True, UILaunchScreen={})
@@ -113,7 +116,16 @@ def make_probe(work, version, *, update_build=None):
     else:
         compile_ios(TESTS / 'Probe.m', app / name, minimum,
                     ['-fobjc-arc', f'-DPROBE_MINIMUM={version}', '-Wno-unguarded-availability-new'])
-    sign(app)
+    entitlements = work / (name + '.entitlements')
+    entitlements.write_bytes(plistlib.dumps({
+        'application-identifier': bundle_id,
+        'seatbelt-profiles': ['container'],
+        'platform-application': True,
+        'get-task-allow': True,
+        'com.apple.private.skip-library-validation': True,
+        'com.apple.security.app-sandbox': True,
+    }))
+    sign(app, entitlements)
     run('zip', '-qr', work / (name + '.ipa'), 'Payload', cwd=package)
     return bundle_id
 
@@ -127,14 +139,14 @@ def build(probes):
         run('clang', '-Wall', '-Werror', TESTS / 'Registration.m', '-lobjc', '-o', work / 'test-registration')
         run(work / 'test-registration')
         plugin = work / (NAME + '.dylib')
-        compile_ios(SOURCE / (NAME + '.m'), plugin, '16.0',
+        compile_ios(SOURCE / (NAME + '.m'), plugin, '15.6',
                     ['-dynamiclib', '-install_name', '@rpath/' + plugin.name])
         sign(plugin)
         config = NAME + '.plist'
         shutil.copyfile(SOURCE / config, work / config)
         run('plutil', '-lint', work / config)
         if probes:
-            ids = [make_probe(work, v) for v in (16, 17, 18)]
+            ids = [make_probe(work, v) for v in (15, 16, 17, 18)]
             # Neither of these later installs is listed in the scoped filter.
             make_probe(work, '17.5')
             make_probe(work, 26)

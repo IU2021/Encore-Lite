@@ -12,7 +12,7 @@
 //
 // It runs as mobile and changes no app itself. encore-patch says what there is in files (report in patcher/main.mm) and does what this
 #import "../DecryptDayMode.h"
-#import "../System.h"
+#import "../Capabilities.h"
 #import <UIKit/UIKit.h>
 #import <UserNotifications/UserNotifications.h>
 #include <errno.h>
@@ -165,7 +165,7 @@ static BOOL allowNetwork(void) {
 
 static BOOL there(NSString *file) { return !access(file.fileSystemRepresentation, F_OK); }
 static BOOL reportsNewer(void) { return !there(kOffFile); }
-static BOOL hasDecryptDay(void) { return ELSystemHere() != NULL; }
+static BOOL hasDecryptDay(void) { return ELCapabilityEnabled(ELCapStore); }
 static NSString *decryptDayName(void) { return @[@"off", @"iOS 26 and 27", @"all"][ELDecryptDay()]; }       // for the logs
 static NSString *setDecryptDay(ELDecryptDayMode mode) {
     if (mode == ELDecryptDayOff) return unlink(EL_DECRYPT_DAY_FILE) && errno != ENOENT ? @(strerror(errno)) : nil;

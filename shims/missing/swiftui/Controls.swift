@@ -4,13 +4,16 @@
 // Module WidgetKit (module-abi-name).
 import SwiftUI
 import WidgetKit
+#if !ENCORE_IOS15
 import AppIntents
+#endif
 
 @available(iOS 18.0, *)
 public struct ControlWidgetButtonDefaultActionLabel: View {
     public var body: some View { EmptyView() }
 }
 
+#if !ENCORE_IOS15
 @available(iOS 18.0, *)
 public struct ControlWidgetButton<Label: View, ActionLabel: View, Action>: ControlWidgetTemplate {
     public typealias Body = ControlWidgetButton<Label, ActionLabel, Action>
@@ -25,6 +28,7 @@ public struct ControlWidgetButton<Label: View, ActionLabel: View, Action>: Contr
         self.label = label
     }
 }
+#endif
 
 @available(iOS 18.0, *)
 public struct StaticControlConfiguration<Content: ControlWidgetTemplate>: ControlWidgetConfiguration {

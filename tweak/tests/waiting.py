@@ -13,7 +13,7 @@ int main(int c, char **v) {
         uint32_t host = ELVersionNumber(@"16.3.1");
         for (int i = 3; i < c; i++) {
             BOOL waits = encoreWaitsOn(@(v[i]), @(v[1]), @(v[2]), host);
-            puts(waits ? "1" : encoreFailure(@(v[i]), @(v[1])).length ? "2" : "0");
+            puts(waits ? "1" : encoreFailure(@(v[i]), @(v[1]), host).length ? "2" : "0");
         }
     }
 }'''

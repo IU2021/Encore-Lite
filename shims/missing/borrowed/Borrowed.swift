@@ -26,12 +26,14 @@ public struct EncoreKeyEquivalent: Hashable {
     public func hash(into hasher: inout Hasher) { hasher.combine(value.character) }
 }
 
+#if !ENCORE_IOS15
 public struct EncoreKeyboardMode: Hashable {
     let value: ScrollDismissesKeyboardMode
     private var name: String { String(describing: value) }
     public static func == (a: Self, b: Self) -> Bool { a.name == b.name }
     public func hash(into hasher: inout Hasher) { hasher.combine(name) }
 }
+#endif
 
 public struct EncoreButtonShape: InsettableShape {
     let value: ButtonBorderShape
@@ -50,7 +52,7 @@ enum EncoreButtonOutline {
         guard !rect.isNull else { return Path() }
         // Which one it is shows in its description only; anything else is drawn as buttons are by default.
         let kind = String(describing: shape)
-        if kind.contains("capsule") || kind.contains("circle") { return Capsule().path(in: rect) }
+        if kind.range(of: "capsule") != nil || kind.range(of: "circle") != nil { return Capsule().path(in: rect) }
         return RoundedRectangle(cornerRadius: min(8, rect.height / 2), style: .continuous).path(in: rect)
     }
 }
@@ -118,11 +120,13 @@ extension Animation {
     @_silgen_name("$s7SwiftUI9AnimationV4hash4intoys6HasherVz_tF") public func encoreHash(into hasher: inout Hasher) { EncoreAnimation(value: self).hash(into: &hasher) }
     @_silgen_name("$s7SwiftUI9AnimationV9hashValueSivg") public func encoreHashValue() -> Int { EncoreAnimation(value: self).hashValue }
 }
+#if !ENCORE_IOS15
 extension ScrollDismissesKeyboardMode {
     @_silgen_name("$s7SwiftUI27ScrollDismissesKeyboardModeV2eeoiySbAC_ACtFZ") public static func encoreEqual(_ a: Self, _ b: Self) -> Bool { EncoreKeyboardMode(value: a) == EncoreKeyboardMode(value: b) }
     @_silgen_name("$s7SwiftUI27ScrollDismissesKeyboardModeV4hash4intoys6HasherVz_tF") public func encoreHash(into hasher: inout Hasher) { EncoreKeyboardMode(value: self).hash(into: &hasher) }
     @_silgen_name("$s7SwiftUI27ScrollDismissesKeyboardModeV9hashValueSivg") public func encoreHashValue() -> Int { EncoreKeyboardMode(value: self).hashValue }
 }
+#endif
 extension UnitCurve {
     @_silgen_name("$s7SwiftUI9UnitCurveV4hash4intoys6HasherVz_tF") public func encoreHash(into hasher: inout Hasher) { EncoreUnitCurve(value: self).hash(into: &hasher) }
     @_silgen_name("$s7SwiftUI9UnitCurveV9hashValueSivg") public func encoreHashValue() -> Int { EncoreUnitCurve(value: self).hashValue }

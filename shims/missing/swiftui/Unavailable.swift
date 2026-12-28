@@ -4,7 +4,7 @@ import SwiftUI
 private struct EncoreUnavailableLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(spacing: 12) {
-            configuration.icon.font(.system(size: 48)).imageScale(.medium).foregroundColor(.secondary)
+            configuration.icon.font(.largeTitle).imageScale(.medium).foregroundColor(.secondary)
             configuration.title.font(.title2.bold())
         }
     }

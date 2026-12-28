@@ -98,18 +98,21 @@ struct EncoreWidgetContainer<Content: View, Background: View>: View {
 }
 
 // Fills the widget and centres the content inside the margins. Lock Screen widgets (under 100 points tall) get none.
-struct EncoreWidgetMarginLayout: Layout {
+struct EncoreWidgetMarginLayout<Content: View>: View {
     let margin: CGFloat
+    let content: Content
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        proposal.replacingUnspecifiedDimensions()
+    init(margin: CGFloat, @ViewBuilder content: () -> Content) {
+        self.margin = margin
+        self.content = content()
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let inset = bounds.height >= 100 ? margin : 0
-        let inner = bounds.insetBy(dx: inset, dy: inset)
-        for subview in subviews {
-            subview.place(at: CGPoint(x: inner.midX, y: inner.midY), anchor: .center, proposal: ProposedViewSize(inner.size))
+    var body: some View {
+        GeometryReader { space in
+            let inset = space.size.height >= 100 ? margin : 0
+            content
+                .frame(width: max(0, space.size.width - 2 * inset), height: max(0, space.size.height - 2 * inset))
+                .position(x: space.size.width / 2, y: space.size.height / 2)
         }
     }
 }

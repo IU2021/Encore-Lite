@@ -21,6 +21,21 @@ public struct SearchPresentationToolbarBehavior {
 
 // ToolbarContentBuilder wraps content behind `if #available` in this. A generic ToolbarContent cannot be erased
 // on iOS 16, so the items' placements and views are read out of it and rebuilt.
+#if ENCORE_IOS15
+// Apple's is frozen with a single class reference, and clients copy it on that assumption.
+@available(iOS 17.0, *)
+@frozen public struct LimitedAvailabilityToolbarContent: ToolbarContent, CustomizableToolbarContent {
+    @usableFromInline let storage: AnyObject
+
+    public init<Content: ToolbarContent>(erasing content: Content) {
+        storage = EncoreToolbarBox(content)
+    }
+
+    @ToolbarContentBuilder public var body: some CustomizableToolbarContent {
+        EncoreToolbarItemsContent(storage: storage)
+    }
+}
+#else
 @available(iOS 17.0, *)
 final class EncoreToolbarItems {
     struct Item {
@@ -58,12 +73,14 @@ final class EncoreToolbarItems {
 
     @ToolbarContentBuilder public var body: some CustomizableToolbarContent {
         let items = (storage as! EncoreToolbarItems).items
-        if items.count > 0 { ToolbarItem(id: items[0].id, placement: items[0].placement) { items[0].view } }
-        if items.count > 1 { ToolbarItem(id: items[1].id, placement: items[1].placement) { items[1].view } }
-        if items.count > 2 { ToolbarItem(id: items[2].id, placement: items[2].placement) { items[2].view } }
-        if items.count > 3 { ToolbarItem(id: items[3].id, placement: items[3].placement) { items[3].view } }
+        ToolbarItem(id: items.first?.id ?? "encore", placement: items.first?.placement ?? .automatic) {
+            HStack(spacing: 0) {
+                ForEach(items.indices, id: \.self) { index in items[index].view }
+            }
+        }
     }
 }
+#endif
 
 // MARK: - Magnify gesture
 
@@ -114,6 +131,7 @@ extension UIViewControllerRepresentable {
     public static func _layoutOptions(_ provider: UIViewControllerType) -> _PlatformViewRepresentableLayoutOptions { [] }
 }
 
+#if !ENCORE_IOS15
 private struct EncoreEmptyRoot<Root> {}
 
 extension Layout {
@@ -125,6 +143,7 @@ extension Layout {
         EmptyView._makeView(view: root[\.encoreNothing], inputs: inputs)
     }
 }
+#endif
 
 extension Shape {
     var encoreUnused: Void { () }

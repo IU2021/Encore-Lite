@@ -16,5 +16,8 @@ FILE *encore_stderr_stream(void) { return stderr; }
 
 #include <CoreGraphics/CGPath.h>
 CGPathRef encore_subtract_path(CGPathRef path, CGPathRef mask, _Bool evenOdd) {
-    return CGPathCreateCopyBySubtractingPath(path, mask, evenOdd);
+    // iOS 16 path subtraction is unavailable on 15.6; retain the original path.
+    (void)mask;
+    (void)evenOdd;
+    return CGPathCreateCopy(path);
 }

@@ -74,7 +74,14 @@ static id contentHeader(Class cls, SEL cmd) { return [cls plainHeaderConfigurati
 static id contentFooter(Class cls, SEL cmd) { return [cls plainFooterConfiguration]; }
 static NSInteger defaultEnvironment(id traits, SEL cmd) { return 0; }
 
+// iOS 15 asks UIKit to reevaluate rotation globally. It has no per-controller invalidation.
+static void updateOrientations(UIViewController *controller, SEL cmd) {
+    [UIViewController attemptRotationToDeviceOrientation];
+}
+
 static void install_controls(void) {
+    add_missing(objc_getClass("UIViewController"), "setNeedsUpdateOfSupportedInterfaceOrientations",
+                (IMP)updateOrientations, "v@:");
     add_missing(objc_getClass("UIScrollView"), "withScrollIndicatorsShownForContentOffsetChanges:",
                 (IMP)showIndicators, "v@:@?");
     add_missing(objc_getClass("UIControl"), "performPrimaryAction", (IMP)primaryAction, "v@:");

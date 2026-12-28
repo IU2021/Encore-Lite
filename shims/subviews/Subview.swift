@@ -86,12 +86,24 @@ extension View {
     public func encoreDestination<Item: Hashable, Destination: View>(
         item: Binding<Item?>, destination: @escaping (Item) -> Destination
     ) -> some View {
+#if ENCORE_IOS15
+        background(
+            NavigationLink(destination: Group {
+                if let value = item.wrappedValue { destination(value) }
+            }, isActive: Binding<Bool>(
+                get: { item.wrappedValue != nil },
+                set: { if !$0 { item.wrappedValue = nil } }
+            )) { EmptyView() }
+            .hidden()
+        )
+#else
         navigationDestination(isPresented: Binding<Bool>(
             get: { item.wrappedValue != nil },
             set: { if !$0 { item.wrappedValue = nil } }
         )) {
             if let value = item.wrappedValue { destination(value) }
         }
+#endif
     }
 }
 
@@ -459,14 +471,45 @@ struct EffectColors: ViewModifier {
         content.brightness(p.brightness).contrast(p.contrast).grayscale(p.grayscale).saturation(p.saturation).hueRotation(p.hue).blendMode(p.blend)
     }
 }
+private struct EncoreGeometryChangeKey<Value: Equatable>: PreferenceKey {
+    static var defaultValue: Value? { nil }
+    static func reduce(value: inout Value?, nextValue: () -> Value?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
+struct EncoreGeometryChange<Value: Equatable>: ViewModifier {
+    let transform: (GeometryProxy) -> Value
+    let action: (Value) -> Void
+    @SwiftUI.State private var seen: Value? = nil
+    func body(content: Content) -> some View {
+        content.background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: EncoreGeometryChangeKey<Value>.self, value: transform(proxy))
+            }
+        ).onPreferenceChange(EncoreGeometryChangeKey<Value>.self) { value in
+            guard let value, value != seen else { return }
+            seen = value
+            action(value)
+        }
+    }
+}
+
 private struct GeometryEffectReader<Effect: VisualEffect>: ViewModifier {
     let effect: @Sendable (EmptyVisualEffect, GeometryProxy) -> Effect
     var current = SwiftUI.State(initialValue: EffectParameters())
     func body(content: Content) -> some View {
+#if ENCORE_IOS15
+        content.modifier(EffectOutput(p: current.wrappedValue))
+            .modifier(EncoreGeometryChange(transform: { [effect] proxy in
+                effect(EmptyVisualEffect(), proxy).parameters.finite
+            }, action: { current.wrappedValue = $0 }))
+#else
         content.modifier(EffectOutput(p: current.wrappedValue))
             .onGeometryChange(for: EffectParameters.self) { [effect] proxy in
                 effect(EmptyVisualEffect(), proxy).parameters.finite
             } action: { current.wrappedValue = $0 }
+#endif
     }
 }
 extension View {
@@ -818,7 +861,11 @@ private func subtractPath(_ lhs: CGPath, _ rhs: CGPath, _ evenOdd: Bool) -> Unma
         return Path(result.takeRetainedValue())
     }
     public nonisolated func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize {
+#if ENCORE_IOS15
+        proposal.replacingUnspecifiedDimensions()
+#else
         lhs.sizeThatFits(proposal)
+#endif
     }
     public nonisolated var animatableData: AnimatablePair<T.AnimatableData, U.AnimatableData> {
         get { AnimatablePair(lhs.animatableData, rhs.animatableData) }
@@ -839,12 +886,21 @@ private struct GeometryChangePair<Value: Equatable>: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+#if ENCORE_IOS15
+        content.modifier(EncoreGeometryChange(transform: { [transform] in transform($0) }, action: { new in
+            let old = prior.wrappedValue
+            guard old != .some(new) else { return }
+            prior.wrappedValue = .some(new)
+            action(old ?? new, new)
+        }))
+#else
         content.onGeometryChange(for: Value.self) { [transform] in transform($0) } action: { new in
             let old = prior.wrappedValue
             guard old != .some(new) else { return }
             prior.wrappedValue = .some(new)
             action(old ?? new, new)
         }
+#endif
     }
 }
 

@@ -1,5 +1,7 @@
 // Single functions of iOS 16.1 to 16.4 in frameworks that iOS 16.0 has.
+#if !ENCORE_IOS15
 import AppIntents
+#endif
 import CoreGraphics
 import Foundation
 import Network
@@ -29,7 +31,13 @@ public func encoreSubscriptionPeriod(unit: Product.SubscriptionPeriod.Unit, valu
 }
 
 @_silgen_name("$s8StoreKit7MessageV6ReasonV12billingIssueAEvgZ")
-public func encoreBillingIssue() -> StoreKit.Message.Reason { StoreKit.Message.Reason(rawValue: 2) }
+public func encoreBillingIssue() -> StoreKit.Message.Reason {
+#if ENCORE_IOS15
+    fatalError("StoreKit messages are unavailable on iOS 15.6")
+#else
+    StoreKit.Message.Reason(rawValue: 2)
+#endif
+}
 
 // ---- Network (16.4): NWError as an NSError
 
@@ -60,7 +68,13 @@ extension NWError {
 
 extension ScrollIndicatorVisibility {
     @_silgen_name("$s7SwiftUI25ScrollIndicatorVisibilityV2eeoiySbAC_ACtFZ")
-    public static func encoreEqual(_ a: Self, _ b: Self) -> Bool { String(describing: a) == String(describing: b) }
+    public static func encoreEqual(_ a: Self, _ b: Self) -> Bool {
+#if ENCORE_IOS15
+        true
+#else
+        String(describing: a) == String(describing: b)
+#endif
+    }
 }
 
 // ---- PencilKit (16.4): erasers had one width. Eraser.c has the eraser type.
@@ -73,6 +87,7 @@ extension PKEraserTool.EraserType {
     public func encoreValidWidthRange() -> ClosedRange<CGFloat> { 1...100 }
 }
 
+#if !ENCORE_IOS15
 // ---- AppIntents (16.4)
 
 @_silgen_name("$s10AppIntents10IntentItemVyACyxGxcfC")
@@ -85,6 +100,7 @@ public func encoreIntentItem<Value: _IntentValue>(_ value: Value) -> IntentItem<
 public func encoreIntentItemSection<Result: _IntentValue>(_ title: LocalizedStringResource, items: [IntentItem<Result>]) -> IntentItemSection<Result> {
     IntentItemSection(title, subtitle: nil, image: nil, itemsBuilder: { return items })
 }
+#endif
 
 // ---- MusicKit (16.4): nothing on an earlier system throws these. MusicError.s has Apple's names.
 

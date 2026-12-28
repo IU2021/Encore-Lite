@@ -134,7 +134,11 @@ extension AnyTransition {
     } else if let t = transition as? MoveTransition {
       self = .move(edge: t.edge)
     } else if let t = transition as? PushTransition {
+#if ENCORE_IOS15
+      self = .move(edge: t.edge)
+#else
       self = .push(from: t.edge)
+#endif
     } else if let t = transition as? ScaleTransition {
       self = .scale(scale: t.scale, anchor: t.anchor)
     } else if let t = transition as? OffsetTransition {

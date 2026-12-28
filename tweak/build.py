@@ -31,6 +31,7 @@ import build_ios16_tbds  # noqa: E402
 import dsc  # noqa: E402
 import rewrite_app  # noqa: E402
 from apple_platform import target_platform  # noqa: E402
+from ios15 import parts as ios15  # noqa: E402
 from ios16 import parts as ios16  # noqa: E402
 from ios17 import parts as ios17  # noqa: E402
 
@@ -50,20 +51,23 @@ def run(*args):
     subprocess.run([str(a) for a in args], check=True)
 
 
-def device(sources, name, *flags, entitlements=None, architectures=('arm64',)):
-    """Compile for the phone with the Mac SDK's Catalyst side, then mark the result as iOS 16.
+def device(sources, name, *flags, entitlements=None, architectures=('arm64',), minimum=None):
+    """Compile for the phone. With minimum (an iOS version number, for the 15.6-capable RootHide package) the iPhoneOS SDK and deployment
+    target are used directly, so ARC does not reference libobjc entry points iOS 15.6 lacks; otherwise the Mac SDK's Catalyst side is used.
 
     A program for apps is arm64 on every chip, as the apps are. What goes into iOS's own programs has to be arm64e too, which they are
     from the A12 on."""
     out = OUT / 'device' / name
     out.parent.mkdir(parents=True, exist_ok=True)
-    sdk = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
+    sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'] if minimum is not None else
+                                  ['xcrun', '--show-sdk-path'], text=True).strip()
     parts = []
     for architecture in architectures:
         part = out.with_name(out.name + '.' + architecture)
-        run('clang++' if any(str(s).endswith(('.cpp', '.mm')) for s in sources) else 'clang', '-target', architecture + '-apple-ios16.0-macabi',
+        target = ('%s-apple-ios%d.%d' % (architecture, minimum >> 16, minimum >> 8 & 255)) if minimum is not None else architecture + '-apple-ios16.0-macabi'
+        run('clang++' if any(str(s).endswith(('.cpp', '.mm')) for s in sources) else 'clang', '-target', target,
             '-isysroot', sdk, '-mcpu=' + {'arm64': 'apple-a9', 'arm64e': 'apple-a12'}[architecture], '-fobjc-arc', *sources, *FLAGS, *flags, '-o', part)
-        target_platform(part, device=True)
+        target_platform(part, device=True, minimum=minimum)
         run('strip', '-x', part)
         parts.append(part)
     run('lipo', '-create', *parts, '-output', out) if len(parts) > 1 else shutil.copy(parts[0], out)
@@ -133,6 +137,7 @@ def components(jailbreak, patcher, installer, launch, store, cellular, data):
     binaries = {
         # Each system's own half. Which one is used is decided on the phone (System.h).
         **ios16.programs(embeds, side_by_side), **ios17.programs(embeds),
+        **(ios15.programs(embeds) if number == 2 else {}),
         'usr/bin/encore-patch': patcher,
         'usr/libexec/encore-lite/decrypt': build / 'decrypt/ipadecrypt-helper-arm64',
         'usr/libexec/encore-lite/widget-memory': outside_the_sandbox(widgets) if number == 2 else widgets,
@@ -143,6 +148,7 @@ def components(jailbreak, patcher, installer, launch, store, cellular, data):
     }
     texts = {
         **ios16.texts(data), **ios17.texts(embeds),
+        **(ios15.texts(embeds) if number == 2 else {}),
         TWEAKS + 'EncoreInstaller.plist': HERE / 'installer/EncoreInstaller.plist',
         TWEAKS + 'EncoreLaunch.plist': HERE / 'launch/EncoreLaunch.plist',
         TWEAKS + 'EncoreStore.plist': HERE / 'store/EncoreStore.plist',
@@ -168,7 +174,8 @@ def components(jailbreak, patcher, installer, launch, store, cellular, data):
         if p.is_file() and not p.name.startswith('._'):
             files['Applications/EncoreLite.app/' + str(p.relative_to(appdir))] = (p.read_bytes(), 0o755 if p.name == 'EncoreLite' else 0o644)
     jobs = 'Library/LaunchDaemons/%s.plist'
-    files[jobs % 'dev.encore.widget-memory'] = (job('dev.encore.widget-memory', [root + '/usr/libexec/encore-lite/widget-memory'], KeepAlive=True), 0o644)
+    files[jobs % 'dev.encore.widget-memory'] = (job('dev.encore.widget-memory', [root + '/usr/libexec/encore-lite/widget-memory'],
+                                                    KeepAlive={'SuccessfulExit': False}), 0o644)
     files[jobs % 'dev.encore.patch'] = (job(
         'dev.encore.patch', [root + '/usr/bin/encore-patch', 'auto'], WatchPaths=[system + '/var/containers/Bundle/Application', system + '/private/var/tmp/encore-choices'], StartInterval=1800,
         ProcessType='Interactive', EnablePressuredExit=False, StandardOutPath=root + '/var/log/encore-patch.log',
@@ -195,8 +202,13 @@ def archive(files):
 
 def package(architecture, files):
     root, embeds = JAILBREAKS[architecture][1:3]
-    systems, darwin = ('iOS 16 or iOS 17.0 to 17.3', '22.*|23.[0-3].*') if embeds else ('iOS 16', '22.*')
-    fill = lambda name: (HERE / 'package' / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root).replace('@SYSTEMS@', systems).replace('@DARWIN@', darwin).replace(
+    if architecture == 'iphoneos-arm64e':
+        firmware, systems, darwin = '15.6', 'iOS 15.6, iOS 16 or iOS 17.0 to 17.3', '21.6.*|22.*|23.[0-3].*'
+    elif embeds:
+        firmware, systems, darwin = '16.0', 'iOS 16 or iOS 17.0 to 17.3', '22.*|23.[0-3].*'
+    else:
+        firmware, systems, darwin = '16.0', 'iOS 16', '22.*'
+    fill = lambda name: (HERE / 'package' / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root).replace('@FIRMWARE@', firmware).replace('@SYSTEMS@', systems).replace('@DARWIN@', darwin).replace(
         '@STATE@', '/var/root/Library/encore-lite' if architecture == 'iphoneos-arm64' else '/var/lib/encore-lite')     # kState in main.mm
     files = {root.lstrip('/') + '/' * bool(root) + name: file for name, file in files.items()}
     for name, (data, _mode) in files.items():
@@ -221,22 +233,24 @@ def main():
     if sys.argv[1:] not in ([], ['--host']):        # a build replaces the packages of the version in package/control
         sys.exit('usage: build.py [--host]')
     (OUT / 'host').mkdir(parents=True, exist_ok=True)
-    data = data_files()
     if '--host' in sys.argv:
         run('clang++', '-std=c++17', '-fobjc-arc', *PATCHER, *FLAGS, '-o', OUT / 'host/encore-patch')
         return
+    data = data_files()
     run('bash', str(ROOT / 'scripts/build_decrypt_helper.sh'))      # always: 0.4.0 and 0.4.1 had one whose source was never committed
     run('bash', str(HERE / 'app' / 'build_app.sh'))     # the Home Screen control app (one arm64 bundle for every package)
     with ThreadPoolExecutor() as pool:
         host = pool.submit(run, 'clang++', '-std=c++17', '-fobjc-arc', *PATCHER, *FLAGS, '-o', OUT / 'host/encore-patch')
         built = {}
         for architecture, (number, root, _embeds, _system) in JAILBREAKS.items():
+            minimum = 0x0f0600 if architecture == 'iphoneos-arm64e' else None
+            kit = ('-framework', 'UIKit') if minimum is not None else UIKIT
             built[architecture] = (
                 pool.submit(device, PATCHER, architecture + '/encore-patch', '-std=c++17', '-DENCORE_JAILBREAK=%d' % number,
-                            entitlements=HERE / 'patcher/entitlements.plist'),
+                            entitlements=HERE / 'patcher/entitlements.plist', minimum=minimum),
                 *(pool.submit(device, [HERE / folder / (name + '.m')], '%s/%s.dylib' % (architecture, name), '-dynamiclib', '-install_name',
-                              '%s/%s%s.dylib' % (root, TWEAKS, name), *more, architectures=('arm64', 'arm64e'))
-                  for folder, name, more in (('installer', 'EncoreInstaller', ()), ('launch', 'EncoreLaunch', ()), ('cellular', 'EncoreCellular', ()), ('store', 'EncoreStore', (*UIKIT, '-framework', 'QuartzCore')))))
+                              '%s/%s%s.dylib' % (root, TWEAKS, name), *more, architectures=('arm64', 'arm64e'), minimum=minimum)
+                  for folder, name, more in (('installer', 'EncoreInstaller', ()), ('launch', 'EncoreLaunch', ()), ('cellular', 'EncoreCellular', ()), ('store', 'EncoreStore', (*kit, '-framework', 'QuartzCore')))))
         host.result()
         for architecture, (patcher, installer, launch, cellular, store) in built.items():
             files = components(JAILBREAKS[architecture], patcher.result(), installer.result(), launch.result(), store.result(), cellular.result(), data)

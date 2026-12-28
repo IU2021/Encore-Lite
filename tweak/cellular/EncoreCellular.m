@@ -5,6 +5,7 @@
 // the extensions of an app that uses the network, measures that name, and ends. It runs the modem, so the signal went with it each time (issue 43).
 // Loaded into CommCenter only, where such extensions are left out of the list. Found and first fixed by qnblackcat.
 #import <Foundation/Foundation.h>
+#import "../Capabilities.h"
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <os/log.h>
@@ -18,7 +19,7 @@ static BOOL named(id extension) {
 
 __attribute__((constructor)) static void start(void) {
     @autoreleasepool {
-        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) return;
+        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16 || !ELCapabilityEnabled(ELCapInstaller)) return;
         SEL s = sel_registerName("applicationExtensionRecords");
         Method method = class_getInstanceMethod(objc_getClass("LSApplicationRecord"), s);
         if (!method) { os_log(OS_LOG_DEFAULT, "EncoreCellular: nothing to do here"); return; }

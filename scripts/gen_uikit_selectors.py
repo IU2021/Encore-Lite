@@ -2,8 +2,8 @@
 """Generate shims/mobile/UIKitSelectorTable.inc.
 
 Lists every Objective-C instance method and property accessor that the newest
-UIKit headers mark as available from iOS 17 on, for classes that already exist
-on iOS 16. UIKitSelectors.m adds a neutral stand-in for each one the running
+UIKit headers mark as available from iOS 16 on, for classes that already exist
+on iOS 15. UIKitSelectors.m adds a neutral stand-in for each one the running
 UIKit lacks, so an app that calls a newer API gets a no-op (or the last value
 set) instead of "unrecognized selector".
 
@@ -15,9 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'shims/mobile/UIKitSelectorTable.inc'
-SDK = Path(subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip())
-HEADERS = SDK / 'System/iOSSupport/System/Library/Frameworks/UIKit.framework/Headers'
-MIN_IOS = 17
+MIN_IOS = 16
 
 # Return kinds, matched by UIKitSelectors.m.
 VOID, OBJECT, INTEGER, DOUBLE, POINT, SIZE, RECT, INSETS, SET_OBJECT, SET_INTEGER, GET_OBJECT, GET_INTEGER, BOOLEAN, SET_BOOL, GET_BOOL = range(15)
@@ -46,9 +44,9 @@ def availability(statement):
     return None
 
 
-def enum_and_struct_names():
+def enum_and_struct_names(headers):
     enums, structs = set(), set()
-    for path in HEADERS.glob('*.h'):
+    for path in headers.glob('*.h'):
         text = strip_comments(path.read_text(errors='ignore'))
         enums.update(re.findall(r'typedef\s+(?:NS_ENUM|NS_OPTIONS|NS_CLOSED_ENUM|UIKIT_EXTERN_ENUM)\s*\([^,]+,\s*(\w+)\)', text))
         enums.update(re.findall(r'typedef\s+NS_(?:ENUM|OPTIONS)\(\s*[^,]+,\s*(\w+)\s*\)', text))
@@ -148,9 +146,11 @@ def parse_header(path, enums, structs, results):
 
 
 def main():
-    enums, structs = enum_and_struct_names()
+    sdk = Path(subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip())
+    headers = sdk / 'System/iOSSupport/System/Library/Frameworks/UIKit.framework/Headers'
+    enums, structs = enum_and_struct_names(headers)
     results = []
-    for path in sorted(HEADERS.glob('*.h')):
+    for path in sorted(headers.glob('*.h')):
         parse_header(path, enums, structs, results)
     seen, rows = set(), []
     for cls, selector, getter, kind in results:

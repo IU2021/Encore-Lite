@@ -92,11 +92,11 @@ def fetch_upstream():
     return UPSTREAM_DIR
 
 
-def generate_upstream():
+def generate_upstream(ios15=False):
     """Patched copies of the upstream files the seam compiles (see upstream.py)."""
     sys.path.insert(0, str(HERE))
     import upstream
-    return upstream.generate(fetch_upstream(), GENERATED)
+    return upstream.generate(fetch_upstream(), GENERATED, ios15=ios15)
 
 
 def swift_flags(sdk):

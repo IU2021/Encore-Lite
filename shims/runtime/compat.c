@@ -29,9 +29,15 @@ static void encore_init_static_array_meta(void) {
     if (dst && src) {
         memcpy(dst, src, 512);
     }
-    void *fh = dlopen("/System/Library/Frameworks/Foundation.framework/Foundation", RTLD_LAZY);
-    void *orig = fh ? dlsym(fh, "$sSa10FoundationE19_bridgeToObjectiveCSo7NSArrayCyF") : 0;
-    if (!orig) orig = dlsym(RTLD_DEFAULT, "$sSa10FoundationE19_bridgeToObjectiveCSo7NSArrayCyF");
+    // On iOS 15.6 the original bridge lives in the Swift Foundation overlay, not Foundation.framework; looking it up
+    // through RTLD_DEFAULT would find this library's own symbol and recurse.
+    void *orig = 0;
+    const char *bridge = "$sSa10FoundationE19_bridgeToObjectiveCSo7NSArrayCyF";
+    for (int i = 0; i < 2 && !orig; i++) {
+        void *fh = dlopen(i == 0 ? "/System/Library/Frameworks/Foundation.framework/Foundation" : "/usr/lib/swift/libswiftFoundation.dylib", RTLD_LAZY);
+        if (fh) orig = dlsym(fh, bridge);
+    }
+    if (!orig) orig = dlsym(RTLD_DEFAULT, bridge);
     g_encore_orig_bridge = orig;
 }
 

@@ -32,7 +32,7 @@ CATALYST = {
 }
 
 
-def compile_objects(out, sdk):
+def compile_objects(out, sdk, ios15=False):
     out.mkdir(parents=True, exist_ok=True)
     frameworks = sdk / 'System/iOSSupport/System/Library/Frameworks'
     for name, module in {**DESKTOP, **CATALYST}.items():
@@ -42,6 +42,8 @@ def compile_objects(out, sdk):
         if name in CATALYST:
             flags += ['-target', 'arm64-apple-ios16.0-macabi', '-F', frameworks, '-swift-version', '5',
                       '-O', '-whole-module-optimization']
+            if ios15:
+                flags += ['-D', 'ENCORE_IOS15']
             if module in ('EncoreUnitCurve', 'EncoreTraitBridge', 'EncoreSwiftUI27', 'EncoreTransitions', 'EncorePlaceholder'):
                 flags.append('-enable-library-evolution')
         else:

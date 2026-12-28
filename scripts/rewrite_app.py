@@ -72,6 +72,7 @@ WEAK_DESCRIPTOR_SUFFIXES = ('Tq', 'Tl', 'Tn')
 
 
 IOS16_TBDS = os.environ.get('ENCORE_IOS16_TBDS', str(Path(__file__).resolve().parent.parent / 'build/sdk131/ios16_tbds'))
+PREFER_HOST_PROVIDERS = os.environ.get('ENCORE_PREFER_HOST_PROVIDERS') == '1'
 _tbd_cache = {}
 
 
@@ -259,7 +260,7 @@ def segment_layout(data, ncmds, off):
 # tables, async functions and coroutine accessors. A zero-returning stand-in is only
 # valid for ordinary functions.
 _DATA_SUFFIXES = ('Mn', 'Mp', 'Mc', 'MV', 'VN', 'ON', 'CN', 'WP', 'Wl', 'Tl', 'Tq', 'Tn',
-                  'QOMQ', 'Mo', 'MF', 'Ml', 'TL', 'Tb', 'Tu', 'vM', 'vr')
+                  'QOMQ', 'FWC', 'Mo', 'MF', 'Ml', 'TL', 'Tb', 'Tu', 'vM', 'vr')
 # 'Ma' (a type's metadata accessor) is a function; its stand-in returns the empty tuple's metadata.
 
 
@@ -495,7 +496,7 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
     # does not re-export them.
     direct_overlays = set()
     for ent in entries:
-        if ent['weak']:
+        if ent['weak'] and not PREFER_HOST_PROVIDERS:
             continue
         leaf, name = ent['leaf'], ent['name']
         if name in forced and name in exports:
@@ -510,7 +511,9 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
         missing_here = ((leaf, name) in catalog or leaf in UNMAPPED_LIBS or
                         reported_missing(lib_path, leaf, name) or in_overlay or absent_in_tbd
                         or absent_framework(lib_path))
-        if not missing_here or name in exports or not in_overlay:
+        if not missing_here or not in_overlay:
+            continue
+        if name in exports and not PREFER_HOST_PROVIDERS:
             continue
         if leaf not in reexport_overlays:
             direct_overlays.add(leaf)
@@ -519,7 +522,9 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
     def moved_provider(ent):
         path = ord_libs[ent['libord'] - 1]
         name = ent['name']
-        if path == compat_path or not path.startswith(('/System/', '/usr/lib/')) or name in exports:
+        if path == compat_path or not path.startswith(('/System/', '/usr/lib/')):
+            return None
+        if name in exports and not PREFER_HOST_PROVIDERS:
             return None
         # Absent from its library: by the export list, or, without one (os.framework), by the phone probe.
         listed = ios16_exports(path)
@@ -606,21 +611,30 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
                 macho.set_import_strong(data, ent)   # undo a demotion by an earlier run
             continue
         if ent['weak']:
-            # A weak system import that iOS 16 lacks but the compat library now
-            # implements (e.g. weak-linked by an earlier rewrite, or weak in
-            # the original app). Point it at the compat library and keep it
-            # weak, so an older compat library still binds NULL.
+            # A weak system import that iOS 16 lacks. Prefer the host's Swift overlay on iOS 15.6,
+            # otherwise bind it to the compat library and keep it weak so an older compat library
+            # still binds NULL.
             path = ord_libs[ent['libord'] - 1]
+            prov = moved_provider(ent)
+            if PREFER_HOST_PROVIDERS:
+                in_overlay = ent['leaf'] in overlay_symbols and ent['name'] in overlay_symbols[ent['leaf']]
+                host_path = f'/usr/lib/swift/libswift{ent["leaf"]}.dylib' if in_overlay and ent['leaf'] not in reexport_overlays else None
+                if host_path is None and prov:
+                    leaf_p = prov != SWIFTUI and overlay_leaf_for_library(prov)
+                    if leaf_p not in reexport_overlays:
+                        host_path = prov
+                if host_path and host_path in ord_by_path:
+                    macho.set_import_ordinal(data, ent, ord_by_path[host_path])
+                    hits[ent['leaf'] + ('-overlay' if in_overlay else '-moved')] += 1
+                    continue
             if (path != compat_path and path.startswith(('/System/', '/usr/lib/'))
                     and ent['name'] in exports and ent['name'] not in ios16_exports(path)):
                 macho.set_import_ordinal(data, ent, compat_ord)
                 hits[ent['leaf'] + '-weak'] += 1
-            else:
-                prov = moved_provider(ent)
-                if prov:
-                    leaf_p = prov != SWIFTUI and overlay_leaf_for_library(prov)
-                    macho.set_import_ordinal(data, ent, compat_ord if leaf_p in reexport_overlays else ord_by_path[prov])
-                    hits[ent['leaf'] + '-moved'] += 1
+            elif prov:
+                leaf_p = prov != SWIFTUI and overlay_leaf_for_library(prov)
+                macho.set_import_ordinal(data, ent, compat_ord if leaf_p in reexport_overlays else ord_by_path[prov])
+                hits[ent['leaf'] + '-moved'] += 1
             continue
         leaf, name = ent['leaf'], ent['name']
         if (ord_libs[ent['libord'] - 1] == compat_path and name not in exports
@@ -652,7 +666,18 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
         if not missing_here:
             continue
         target_ord = None
-        if name in exports:
+        prov = moved_provider(ent)
+        host_path = None
+        if PREFER_HOST_PROVIDERS and in_overlay:
+            host_path = f'/usr/lib/swift/libswift{leaf}.dylib'
+        elif PREFER_HOST_PROVIDERS and prov:
+            leaf_p = prov != SWIFTUI and overlay_leaf_for_library(prov)
+            if leaf_p not in reexport_overlays:
+                host_path = prov
+        if PREFER_HOST_PROVIDERS and host_path and host_path in ord_by_path:
+            target_ord = ord_by_path[host_path]
+            hits[leaf + '-overlay' if in_overlay else leaf + '-moved'] += 1
+        elif name in exports:
             target_ord = compat_ord
             hits[leaf] += 1
         elif in_overlay:
@@ -663,7 +688,6 @@ def rewrite_macho(src, dst, catalog, missing, exports, forced, compat_path,
                 target_ord = ord_by_path[f'/usr/lib/swift/libswift{leaf}.dylib']
                 hits[leaf + '-overlay'] += 1
         else:
-            prov = moved_provider(ent)
             if prov:
                 leaf_p = prov != SWIFTUI and overlay_leaf_for_library(prov)
                 target_ord = compat_ord if leaf_p in reexport_overlays else ord_by_path[prov]

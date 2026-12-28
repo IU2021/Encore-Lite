@@ -156,7 +156,7 @@ private final class GestureOwner: NSObject, UIGestureRecognizerDelegate {
     func attach() {
         guard let recognizer else { return }
         var host = place.view?.window == nil ? nil : place.view?.superview
-        while let view = host, !NSStringFromClass(type(of: view)).contains("HostingView") { host = view.superview }
+        while let view = host, NSStringFromClass(type(of: view)).range(of: "HostingView") == nil { host = view.superview }
         guard recognizer.view !== host else { return }
         recognizer.view?.removeGestureRecognizer(recognizer)
         host?.addGestureRecognizer(recognizer)

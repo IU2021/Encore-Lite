@@ -58,7 +58,7 @@ extension View {
 public func encoreActivityConfiguration<Attributes: ActivityAttributes, Content: View>(
     for attributes: Attributes.Type, content: @escaping (ActivityViewContext<Attributes>) -> Content,
     dynamicIsland: @escaping (ActivityViewContext<Attributes>) -> DynamicIsland) -> ActivityConfiguration<Attributes> {
-    ActivityConfiguration(attributesType: attributes, content: content)
+    fatalError("Live Activities are unavailable on iOS 15.6")
 }
 
 // ActivityViewContext.isStale (16.2)
