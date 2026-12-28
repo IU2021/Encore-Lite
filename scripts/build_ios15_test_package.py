@@ -13,6 +13,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+import sys as _sys, traceback as _tb
+def _hook(t, v, tb):
+    print('::error::' + ''.join(_tb.format_exception(t, v, tb))[-1800:].replace(chr(10), ' | '), flush=True)
+    _sys.__excepthook__(t, v, tb)
+_sys.excepthook = _hook
+print('::warning::stage start ' + __file__, flush=True)
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/ios15-test'
 LIBRARY = ROOT / 'build/ios15/19E258/compat/EncoreApps16.dylib'

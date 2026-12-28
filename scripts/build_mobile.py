@@ -14,6 +14,13 @@ import build_local_compat as base
 args = [a for a in sys.argv[1:] if a != '--ios15']
 ios15 = '--ios15' in sys.argv[1:]
 import traceback
+
+import sys as _sys, traceback as _tb
+def _hook(t, v, tb):
+    print('::error::' + ''.join(_tb.format_exception(t, v, tb))[-1800:].replace(chr(10), ' | '), flush=True)
+    _sys.__excepthook__(t, v, tb)
+_sys.excepthook = _hook
+print('::warning::stage start ' + __file__, flush=True)
 try:
     missing_inputs = base.missing_mobile_inputs()
 except Exception:

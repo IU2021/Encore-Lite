@@ -1,6 +1,7 @@
 #!/bin/bash
 # Read the iPhone X restore image on macOS. Only generated declarations survive.
 set -euo pipefail
+echo "::warning::stage baseline $1 start"
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 mount="$work/system"
@@ -59,3 +60,5 @@ for lib in UIKit Foundation SwiftUI libswiftCore.dylib; do
 done
 mkdir -p "$out"
 cp "$work/tbds/"*.tbd "$out/"
+
+echo "::warning::stage baseline done"
