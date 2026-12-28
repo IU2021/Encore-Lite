@@ -195,7 +195,11 @@ def compile_all(work, *, mobile=False, diagnostics=(), ios15=False):
     desktop = ['-target', 'arm64-apple-macosx13.0']
 
     def run(args):
-        subprocess.run(args, cwd=work, check=True)
+        r = subprocess.run(args, cwd=work, capture_output=True, text=True)
+        if r.returncode:
+            print('::error::CMD ' + ' '.join(str(a) for a in args)[:400], flush=True)
+            print('::error::' + (r.stderr or r.stdout)[:1800].replace(chr(10), ' | '), flush=True)
+            raise SystemExit(r.returncode)
 
     if mobile:      # independent of the rest: compiled alongside it
         import build_baseline
