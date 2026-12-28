@@ -1,0 +1,19 @@
+name: build-ios15.4.1-rootless
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install opus ldid numpy || true
+      - run: python3 -m pip install numpy --break-system-packages || true
+      - run: bash scripts/ios15_baseline.sh 19E258
+      - run: bash scripts/ios15_baseline.sh 20H19
+      - run: python3 scripts/build_mobile.py --ios15
+        env:
+          ENCORE_IOS15_TBDS: ${{ github.workspace }}/build/ios15/19E258/tbds
+      - run: python3 scripts/build_ios15_test_package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encore-lite-ios1541-rootless
+          path: build/**/*.deb
