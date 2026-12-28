@@ -2,16 +2,25 @@ name: build-ios15.4.1-rootless
 on: [push, workflow_dispatch]
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
-      - run: brew install opus ldid numpy || true
+      - run: brew install ldid || true
       - run: python3 -m pip install numpy --break-system-packages || true
+      - name: Build arm64 opus static
+        run: |
+          curl -fsSL https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz -o /tmp/opus.tgz
+          tar xzf /tmp/opus.tgz -C /tmp
+          cd /tmp/opus-1.5.2
+          ./configure --host=aarch64-apple-darwin --prefix=/tmp/opus-arm64 --disable-shared --enable-static CC="clang -arch arm64" CFLAGS="-arch arm64 -mmacosx-version-min=13.0"
+          make -j4 && make install
+          file /tmp/opus-arm64/lib/libopus.a || true
       - run: bash scripts/ios15_baseline.sh 19E258
       - run: bash scripts/ios15_baseline.sh 20H19
       - run: python3 scripts/build_mobile.py --ios15
         env:
           ENCORE_IOS15_TBDS: ${{ github.workspace }}/build/ios15/19E258/tbds
+          ENCORE_OPUS_PREFIX: /tmp/opus-arm64
       - run: python3 scripts/build_ios15_test_package.py
       - uses: actions/upload-artifact@v4
         with:
