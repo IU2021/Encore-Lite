@@ -11,6 +11,7 @@ cleanup() {
     rm -rf "$work"
 }
 trap cleanup EXIT
+trap 'echo "::error::baseline failed line $LINENO"' ERR
 case "${1:-19G71}" in
 19G71)
 build=19G71

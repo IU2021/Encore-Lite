@@ -5,7 +5,10 @@ Requires a Mac with Xcode command line tools, ldid, and the iOS 15.4.1 library f
 This is only a device test aid, not a release package; bump TEST_REVISION for each rebuild installed on a device.
 """
 import hashlib
+import os
+import platform
 import shutil
+import urllib.request
 import subprocess
 import sys
 from pathlib import Path
@@ -14,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/ios15-test'
 LIBRARY = ROOT / 'build/ios15/19E258/compat/EncoreApps16.dylib'
 TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
-TEST_REVISION = 11
+TEST_REVISION = 12
 
 
 def base_version():
@@ -25,9 +28,18 @@ def base_version():
 
 
 def main():
-    for tool in ('xcrun', 'ldid'):
-        if not shutil.which(tool):
-            raise SystemExit('%s not found in PATH' % tool)
+    if not shutil.which('xcrun'):
+        raise SystemExit('xcrun not found in PATH')
+    if not shutil.which('ldid'):
+        # Intel macOS runners have no Homebrew ldid bottle; fetch the Procursus build.
+        arch = 'arm64' if platform.machine() == 'arm64' else 'x86_64'
+        bindir = ROOT / 'build/tools'; bindir.mkdir(parents=True, exist_ok=True)
+        target = bindir / 'ldid'
+        url = 'https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_macosx_' + arch
+        print('fetching ldid', url, flush=True)
+        urllib.request.urlretrieve(url, target)
+        target.chmod(0o755)
+        os.environ['PATH'] = str(bindir) + os.pathsep + os.environ['PATH']
     if not LIBRARY.is_file():
         raise SystemExit('missing %s: run scripts/build_mobile.py --ios15 first' % LIBRARY)
     sys.path.insert(0, str(ROOT / 'tweak'))

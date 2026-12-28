@@ -13,7 +13,11 @@ import build_local_compat as base
 
 args = [a for a in sys.argv[1:] if a != '--ios15']
 ios15 = '--ios15' in sys.argv[1:]
-missing_inputs = base.missing_mobile_inputs()
+import traceback
+try:
+    missing_inputs = base.missing_mobile_inputs()
+except Exception:
+    print('::error::' + traceback.format_exc()[-1500:].replace(chr(10),' | ')); raise
 if missing_inputs:
     raise SystemExit(f'Missing {len(missing_inputs)} local mobile build inputs\n' +
                      '\n'.join(str(path) for path in missing_inputs))
