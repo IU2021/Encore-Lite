@@ -5,6 +5,13 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+      - name: Select newest Xcode 26
+        run: |
+          ls /Applications | grep -i xcode || true
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          echo "using $X"
+          sudo xcode-select -s "$X"
+          xcodebuild -version; swiftc --version
       - run: brew install ldid || true
       - run: python3 -m pip install numpy --break-system-packages || true
       - name: Build arm64 opus static
