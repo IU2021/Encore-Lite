@@ -2,13 +2,13 @@ name: build-ios15.4.1-rootless
 on: [push, workflow_dispatch]
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
-      - name: Select newest Xcode 26
+      - name: Select Xcode 27
         run: |
           ls /Applications | grep -i xcode || true
-          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          X=$(ls -d /Applications/Xcode_27.[012].app 2>/dev/null | sort -V | tail -1)
           echo "using $X"
           sudo xcode-select -s "$X"
           xcodebuild -version; swiftc --version
