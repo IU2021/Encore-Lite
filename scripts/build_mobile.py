@@ -32,6 +32,15 @@ if args == ['--check-inputs']:
     print('Local mobile baseline present')
     sys.exit(0)
 
+# build_missing compiles swift-6.4.2 runtime sources; fetch them if absent (CI has no build/ cache).
+_swift = base.ROOT / 'build/modern/swiftrt/swift-6.4.2'
+if not all((_swift / p).is_file() for p in ('include/swift/RemoteInspection/Records.h',
+                                            'stdlib/public/LLVMSupport/SmallVector.cpp',
+                                            'lib/Demangling/Demangler.cpp')):
+    print('::warning::fetching swift-6.4.2 sources', flush=True)
+    subprocess.run(['bash', str(Path(__file__).resolve().parent / 'modern/swiftrt/fetch_sources.sh')],
+                   check=True, cwd=base.ROOT)
+
 OUT = base.ROOT / ('build/ios15/19E258/compat' if ios15 else 'build/mobile')
 OUT.mkdir(parents=True, exist_ok=True)
 with tempfile.TemporaryDirectory(dir=OUT) as tmp:
