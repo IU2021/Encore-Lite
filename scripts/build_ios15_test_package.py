@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/ios15-test'
 LIBRARY = ROOT / 'build/ios15/19E258/compat/EncoreApps16.dylib'
 TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
-TEST_REVISION = 12
+TEST_REVISION = 13
 
 
 def base_version():
@@ -58,7 +58,13 @@ def main():
     launch = build.device([ROOT / 'tweak/launch/EncoreLaunch.m'], 'ios15-test/EncoreLaunch.dylib', '-dynamiclib',
                           '-install_name', '/var/jb/' + TWEAKS + 'EncoreLaunch.dylib',
                           architectures=('arm64', 'arm64e'), minimum=0x0f0401)
-    for binary in (patcher, launch):
+    # Control panel app, retargeted to iOS 15.4 (official build_app.sh targets iOS 16 macabi).
+    app_src = ROOT / 'tweak/app'
+    panel = build.device([app_src / n for n in ('EncoreLite.m', 'DecryptDay.m', 'Install.m')],
+                         'ios15-test/EncoreLite', '-framework', 'UIKit', '-framework', 'CoreGraphics',
+                         '-framework', 'UserNotifications', '-framework', 'WebKit',
+                         entitlements=app_src / 'entitlements.plist', minimum=0x0f0401)
+    for binary in (patcher, launch, panel):
         imports = subprocess.check_output(['nm', '-u', str(binary)], text=True)
         bad = sorted({line.split()[-1] for line in imports.splitlines() if any(
             name in line for name in ('_objc_retain_x', '_objc_release_x', '_objc_claimAutoreleasedReturnValue'))})
@@ -79,6 +85,15 @@ def main():
     }
     files.update({root + name: (source.read_bytes(), 0o755) for name, source in build.ios15.programs(True).items()})
     files.update({root + name: (source.read_bytes(), 0o644) for name, source in build.ios15.texts(True).items()})
+    app = root + 'Applications/EncoreLite.app/'
+    files[app + 'EncoreLite'] = (panel.read_bytes(), 0o755)
+    files[app + 'Info.plist'] = ((app_src / 'Info.plist').read_bytes().replace(
+        b'<string>16.0</string>', b'<string>15.4</string>'), 0o644)
+    for icon in ('AppIcon60x60@2x', 'AppIcon60x60@3x', 'mark@2x', 'mark@3x'):
+        files[app + icon + '.png'] = ((app_src / 'icons' / (icon + '.png')).read_bytes(), 0o644)
+    for lang in ('en', 'zh-Hans'):
+        files[app + lang + '.lproj/Localizable.strings'] = (
+            (app_src / (lang + '.lproj') / 'Localizable.strings').read_bytes(), 0o644)
     version = '%s-ios15test%d' % (base_version(), TEST_REVISION)
     fill = lambda name: (ROOT / 'tweak/package' / name).read_text().replace('@ARCHITECTURE@', 'iphoneos-arm64').replace(
         '@ROOT@', '/var/jb').replace('@FIRMWARE@', '15.4.1').replace('@SYSTEMS@', 'iOS 15.4.1').replace('@DARWIN@', '21.4.*').replace(
@@ -97,7 +112,9 @@ def main():
         'md5sums': (''.join('%s  %s\n' % (hashlib.md5(data).hexdigest(), name)
                             for name, (data, _) in sorted(files.items())).encode(), 0o644),
         'preinst': (fill('preinst'), 0o755),
-        'postinst': (fill('postinst'), 0o755),
+        'postinst': (fill('postinst').replace(
+            b'# Put the Encore Lite control app on the Home Screen (not supported on iOS 15.6 yet).\nif [ "$reset" = 1 ]; then',
+            b'# Put the Encore Lite control app on the Home Screen.\nif true; then'), 0o755),
         'prerm': (fill('prerm'), 0o755),
         'postrm': (fill('postrm'), 0o755),
     }
